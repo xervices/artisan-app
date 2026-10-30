@@ -16,12 +16,17 @@ import { api } from '@/api';
 import { showErrorMessage, showSuccessMessage } from '@/api/helpers';
 
 export default function Screen() {
-  const { email, phone }: { email: string; phone: string } = useLocalSearchParams();
+  const {
+    email,
+    phone,
+    otpDeliveryFailed,
+  }: { email: string; phone: string; otpDeliveryFailed?: string } = useLocalSearchParams();
 
   const { user } = useAuthStore();
 
   const [otpDisabled, setOTPDisabled] = React.useState(false);
   const [timer, setTimer] = React.useState(60);
+  const [deliveryFailed, setDeliveryFailed] = React.useState(otpDeliveryFailed === '1');
   const { minute, seconds } = useTimer({ sec: timer });
 
   const verifyAccount = useMutation({
@@ -55,7 +60,13 @@ export default function Screen() {
   const resendVerificationCode = useMutation({
     ...api.resendVerificationCode(),
     onSuccess: (data) => {
-      showSuccessMessage('Verification code sent to your email successfully.');
+      if (data?.otpDeliveryFailed) {
+        setDeliveryFailed(true);
+        showErrorMessage("We couldn't send your code. Please try again in a moment.");
+      } else {
+        setDeliveryFailed(false);
+        showSuccessMessage('Verification code sent to your email successfully.');
+      }
     },
     onError: (err) => {
       showErrorMessage(err.message);
@@ -75,15 +86,24 @@ export default function Screen() {
       <View className="flex-1 gap-6">
         <View className="flex gap-2">
           <AuthHeader title="Verify " />
-          <Text className="text-center text-[#737381]">
-            A verification code has been sent to{' '}
-            {email && <Text className="text-center leading-none text-primary">{email}</Text>}{' '}
-            <Text className="text-center leading-none text-[#737381]">and</Text>{' '}
-            {phone && <Text className="text-center leading-none text-primary">{phone}</Text>}{' '}
-            <Text className="text-center leading-none text-[#737381]">
-              Please check your email to retrieve the code and enter it here.
+          {deliveryFailed ? (
+            <Text className="text-center text-red-500">
+              We couldn't send a code to{' '}
+              {email && <Text className="text-center leading-none text-primary">{email}</Text>}{' '}
+              {phone && <Text className="text-center leading-none text-primary">{phone}</Text>}.
+              Tap resend below to try again.
             </Text>
-          </Text>
+          ) : (
+            <Text className="text-center text-[#737381]">
+              A verification code has been sent to{' '}
+              {email && <Text className="text-center leading-none text-primary">{email}</Text>}{' '}
+              <Text className="text-center leading-none text-[#737381]">and</Text>{' '}
+              {phone && <Text className="text-center leading-none text-primary">{phone}</Text>}{' '}
+              <Text className="text-center leading-none text-[#737381]">
+                Please check your email to retrieve the code and enter it here.
+              </Text>
+            </Text>
+          )}
         </View>
 
         <View className="mt-16">

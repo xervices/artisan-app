@@ -93,8 +93,14 @@ export default function Screen() {
       }
 
       mutate(registerData, {
-        onSuccess: () => {
-          showSuccessMessage('Account created successfully');
+        onSuccess: (data) => {
+          if (data?.otpDeliveryFailed) {
+            showErrorMessage(
+              "Account created, but we couldn't send your verification code. Please resend it on the next screen."
+            );
+          } else {
+            showSuccessMessage('Account created successfully');
+          }
 
           if (referralCode) {
             applyReferralCode?.mutate({ referralCode });
@@ -105,6 +111,7 @@ export default function Screen() {
             params: {
               email: value.email,
               phone: value.phoneNumber,
+              otpDeliveryFailed: data?.otpDeliveryFailed ? '1' : undefined,
             },
           });
         },

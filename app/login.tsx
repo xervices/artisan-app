@@ -79,6 +79,7 @@ export default function Screen() {
               pathname: '/verify-email',
               params: {
                 email: value.emailOrPhone,
+                otpDeliveryFailed: res?.otpDeliveryFailed ? '1' : undefined,
               },
             });
           } else if (res?.requiresDeviceVerification) {
@@ -90,6 +91,7 @@ export default function Screen() {
                 password: value?.password,
                 deviceId: value?.deviceId,
                 deviceName: value?.deviceName,
+                otpDeliveryFailed: res?.otpDeliveryFailed ? '1' : undefined,
               },
             });
           } else if (!res?.user?.isArtisan) {

@@ -1,5 +1,4 @@
 import { useForm } from '@tanstack/react-form';
-import * as z from 'zod';
 import { Text } from '@/components/ui/text';
 import * as React from 'react';
 import { Keyboard, Platform, Pressable, ScrollView, View } from 'react-native';
@@ -36,69 +35,7 @@ import { SheetManager } from 'react-native-actions-sheet';
 import { showErrorMessage } from '@/api/helpers';
 import { LoadingIndicator } from '@/components/ui/loading-indicator';
 import { useAuthStore } from '@/store/auth-store';
-import { emojiRegex } from '@/lib/utils';
-
-/**
- * Formats file size in bytes to megabytes with 1 decimal place
- * @param bytes - File size in bytes
- * @returns Formatted size string (e.g., "2.5 MB")
- */
-export function formatSizeToMB(bytes: number | undefined | null): string {
-  if (!bytes || bytes === 0) {
-    return '0.0 MB';
-  }
-
-  const megabytes = bytes / (1024 * 1024);
-  return `${megabytes.toFixed(1)} MB`;
-}
-
-function isUnsupportedPickedAsset(asset: ImagePicker.ImagePickerAsset): boolean {
-  const uri = asset.uri.toLowerCase();
-
-  return (
-    asset.mimeType?.includes('heic') ||
-    asset.mimeType?.includes('heif') ||
-    asset.mimeType?.includes('avif') ||
-    uri.endsWith('.heic') ||
-    uri.endsWith('.heif') ||
-    uri.endsWith('.avif')
-  );
-}
-
-const formSchema = z.object({
-  // Required: Category IDs for skills/services
-  categoryIds: z.array(z.string()).min(1, 'Select at least 1 category'),
-
-  // Required: Identification type
-  // identificationType: z.string().min(1, 'Identification type is required.'),
-
-  // Required: Identification number
-  // identificationNumber: z
-  //   .string()
-  //   .min(1, 'Identification number is required')
-  //   .min(11, 'Identification number must be at least 11 characters')
-  //   .max(11, 'Identification number must be 11 characters'),
-
-  // Required: Years of experience
-  yearsOfExperience: z
-    .string()
-    .min(1, 'Years of experience is required')
-    .refine((val) => {
-      const num = Number(val);
-      return !isNaN(num) && num >= 1 && num <= 50;
-    }, 'Years of experience must be between 1 and 50'),
-
-  // Optional: Professional license number
-  professionalLicenseNumber: z
-    .string()
-    .refine((val) => !emojiRegex.test(val), 'License number cannot contain emojis.'),
-
-  // Optional: License issue state
-  licenseIssueState: z.string(),
-
-  // Optional: License issue date (ISO format)
-  licenseIssueDate: z.string(),
-});
+import { formSchema, formatSizeToMB, isUnsupportedPickedAsset } from '@/lib/verify/step-2.schema';
 
 // const idTypes = [
 //   // { value: 'BVN', label: 'BVN' },

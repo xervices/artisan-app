@@ -3,7 +3,6 @@ import * as React from 'react';
 import { Platform, View, ActivityIndicator } from 'react-native';
 import { Layout } from '@/components/layout';
 import { AuthHeader } from '@/components/auth-header';
-import * as z from 'zod';
 import { Image } from 'expo-image';
 import { Button } from '@/components/ui/button';
 import { TriggerRef } from '@rn-primitives/select';
@@ -29,13 +28,7 @@ import { api } from '@/api';
 import { showErrorMessage, showSuccessMessage } from '@/api/helpers';
 import { router } from 'expo-router';
 import { LoadingState } from '../loading-state';
-
-const formSchema = z.object({
-  bankCode: z.string().min(1, 'Bank is required.'),
-  bankName: z.string().min(1, 'Bank Name is required.'),
-  accountNumber: z.string().min(1, 'Account number is required.'),
-  setAsDefault: z.boolean(),
-});
+import { formSchema, shouldVerifyAccount } from './add-bank.schema';
 
 export function AddBankScreen() {
   const ref = React.useRef<TriggerRef>(null);
@@ -260,7 +253,7 @@ function VerificationHandler({
   verify: (data: { accountNumber: string; bankCode: string }) => void;
 }) {
   React.useEffect(() => {
-    if (accountNumber && accountNumber.length === 10 && bankCode) {
+    if (shouldVerifyAccount(accountNumber, bankCode)) {
       verify({ accountNumber, bankCode });
     }
   }, [accountNumber, bankCode, verify]);

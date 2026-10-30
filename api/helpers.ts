@@ -21,15 +21,42 @@ export const showSuccessMessage = (message: string) => {
   return toast.success(message);
 };
 
-export function getErrorMessage(
-  error: { message?: string | string[] },
-  fallback = 'An error occurred'
-): string {
-  if (!error.message) return fallback;
+// openapi-fetch generates a distinct error response shape per endpoint (most
+// have `{ message }`, some — like /api/health — don't). `unknown` here lets
+// every endpoint's generated type flow in; the shape is checked at runtime.
+export function getErrorMessage(error: unknown, fallback = 'An error occurred'): string {
+  const message =
+    error && typeof error === 'object' && 'message' in error
+      ? (error as { message?: string | string[] }).message
+      : undefined;
 
-  if (Array.isArray(error.message)) {
-    return error.message.join(', ');
+  if (!message) return fallback;
+
+  if (Array.isArray(message)) {
+    return message.join(', ');
   }
 
-  return error.message;
+  return message;
+}
+
+/**
+ * Unwraps an openapi-fetch `{ data, error }` result for use inside a React
+ * Query `queryFn`. Throws instead of letting `data` silently come back
+ * undefined — React Query rejects a queryFn that resolves to undefined
+ * ("Query data cannot be undefined"), which otherwise surfaces as an
+ * uncaught crash rather than a normal query error state.
+ */
+export function unwrapQueryData<T>(
+  result: { data?: T; error?: unknown },
+  fallback = 'An error occurred'
+): T {
+  if (result.error) {
+    throw new Error(getErrorMessage(result.error, fallback));
+  }
+
+  if (result.data === undefined) {
+    throw new Error(fallback);
+  }
+
+  return result.data;
 }

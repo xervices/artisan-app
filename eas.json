@@ -27,6 +27,11 @@
         "APP_ENV": "development"
       }
     },
+    "preview:testflight": {
+      "extends": "preview",
+      "distribution": "store",
+      "autoIncrement": true
+    },
     "production": {
       "autoIncrement": true,
       "environment": "production",
@@ -59,7 +64,8 @@
         "appleTeamId": "G7635Z8B89"
       },
       "android": {
-        "serviceAccountKeyPath": "../xervices-480909-512578d0b6ed.json"
+        "serviceAccountKeyPath": "../xervices-480909-512578d0b6ed.json",
+        "track": "production"
       }
     }
   }

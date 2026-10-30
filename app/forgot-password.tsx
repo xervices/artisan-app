@@ -38,11 +38,16 @@ export default function Screen() {
     onSubmit: async ({ value }) => {
       mutate(value, {
         onSuccess: (data) => {
-          toast.success(data.message);
+          if (data.otpDeliveryFailed) {
+            showErrorMessage("We couldn't send your reset code. Please try resend on the next screen.");
+          } else {
+            toast.success(data.message);
+          }
           router.navigate({
             pathname: '/forgot-password-otp',
             params: {
               email: value.emailOrPhone,
+              otpDeliveryFailed: data.otpDeliveryFailed ? '1' : undefined,
             },
           });
         },

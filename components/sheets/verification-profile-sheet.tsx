@@ -5,27 +5,22 @@ import { ArrowLeft } from 'lucide-react-native';
 import { WebView, WebViewMessageEvent, WebViewNavigation } from 'react-native-webview';
 import { useState } from 'react';
 import { ActivityIndicator } from 'react-native';
+import {
+  VerificationMetadata,
+  VerificationResult,
+  VerificationUserData,
+  buildVerificationUrl,
+  classifyVerificationMessage,
+  classifyVerificationUrl,
+} from './verification-profile-sheet.utils';
 
 const screenHeight = Dimensions.get('window').height;
 
-export interface VerificationUserData {
-  firstName?: string;
-  middleName?: string;
-  lastName?: string;
-  email?: string;
-  dob?: string; // Format: YYYY-MM-DD
-}
-
-export interface VerificationMetadata {
-  userId?: string;
-  [key: string]: string | undefined;
-}
-
-export interface VerificationResult {
-  status: 'success' | 'error' | 'cancelled';
-  data?: Record<string, unknown>;
-  message?: string;
-}
+export type {
+  VerificationUserData,
+  VerificationMetadata,
+  VerificationResult,
+} from './verification-profile-sheet.utils';
 
 export interface VerificationProfileSheetPayload {
   userData?: VerificationUserData;
@@ -34,39 +29,6 @@ export interface VerificationProfileSheetPayload {
   onError?: (error: VerificationResult) => void;
   onClose?: () => void;
 }
-
-const buildVerificationUrl = (
-  userData?: VerificationUserData,
-  metadata?: VerificationMetadata
-): string => {
-  // Test mode widget id
-  // const widgetId = '697360505dae32fe5044be3b';
-  // Live widget id
-  const widgetId = '6a168d63ac14ee1bf2efaa80';
-  const baseUrl = 'https://identity.dojah.io';
-
-  const params = new URLSearchParams();
-
-  params.append('widget_id', widgetId);
-
-  // Add user data parameters
-  if (userData) {
-    if (userData.firstName) params.append('user_data[first_name]', userData.firstName);
-    if (userData.middleName) params.append('user_data[middle_name]', userData.middleName);
-    if (userData.lastName) params.append('user_data[last_name]', userData.lastName);
-    if (userData.email) params.append('user_data[email]', userData.email);
-    if (userData.dob) params.append('user_data[dob]', userData.dob);
-  }
-
-  // Add metadata parameters
-  if (metadata) {
-    Object.entries(metadata).forEach(([key, value]) => {
-      if (value) params.append(`metadata[${key}]`, value);
-    });
-  }
-
-  return `${baseUrl}?${params.toString()}`;
-};
 
 export function VerificationProfileSheet(props: SheetProps<'verification-profile-sheet'>) {
   const [isLoading, setIsLoading] = useState(true);
@@ -78,59 +40,32 @@ export function VerificationProfileSheet(props: SheetProps<'verification-profile
   const callbackUrl = 'https://example.com/';
 
   const handleWebViewMessage = (event: WebViewMessageEvent) => {
-    try {
-      const data = JSON.parse(event.nativeEvent.data);
+    const outcome = classifyVerificationMessage(event.nativeEvent.data);
 
-      // Check if the message contains the success string
-      if (
-        data.type === 'success_message' ||
-        data.text?.includes('Your verification has been successfully completed.')
-      ) {
-        onSuccess?.({
-          status: 'success',
-          data: data.data || data,
-          message: 'Verification completed successfully',
-        });
+    switch (outcome.kind) {
+      case 'success':
+        onSuccess?.(outcome.result);
         SheetManager.hide('verification-profile-sheet');
-        return;
-      }
-
-      if (data.type === 'success' || data.status === 'success') {
-        onSuccess?.({
-          status: 'success',
-          data: data.data || data,
-          message: data.message,
-        });
-        SheetManager.hide('verification-profile-sheet');
-      } else if (data.type === 'error' || data.status === 'error') {
-        onError?.({
-          status: 'error',
-          data: data.data || data,
-          message: data.message || 'Verification failed',
-        });
-      } else if (data.type === 'close' || data.status === 'close') {
+        break;
+      case 'error':
+        onError?.(outcome.result);
+        break;
+      case 'close':
         handleClose();
-      }
-    } catch (error) {
-      console.error('Error parsing WebView message:', error);
+        break;
+      case 'unrecognized':
+        break;
     }
   };
 
   const handleNavigationStateChange = (navState: WebViewNavigation) => {
-    const { url } = navState;
+    const outcome = classifyVerificationUrl(navState.url, callbackUrl);
 
-    // Check for success/error URLs if Dojah redirects
-    if (url === callbackUrl) {
-      onSuccess?.({
-        status: 'success',
-        message: 'Verification completed successfully',
-      });
+    if (outcome.kind === 'success') {
+      onSuccess?.(outcome.result);
       SheetManager.hide('verification-profile-sheet');
-    } else if (url.includes('error') || url.includes('verification-failed')) {
-      onError?.({
-        status: 'error',
-        message: 'Verification failed',
-      });
+    } else if (outcome.kind === 'error') {
+      onError?.(outcome.result);
     }
   };
 
@@ -147,6 +82,11 @@ export function VerificationProfileSheet(props: SheetProps<'verification-profile
       status: 'error',
       message: description || 'WebView failed to load',
     });
+
+    // Unlike an in-widget error message (where Dojah's own UI may offer a retry),
+    // a WebView load failure means nothing ever rendered — there's no UI left to
+    // retry from, so close the sheet rather than leaving a dead view open.
+    SheetManager.hide('verification-profile-sheet');
   };
 
   return (

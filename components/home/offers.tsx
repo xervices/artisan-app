@@ -15,7 +15,14 @@ import React from 'react';
 export function Offers() {
   const { requests } = useMarketplaceContext();
 
-  const { data, refetch } = useQuery(api.getAllServiceRequest());
+  // browse/nearby 404s "Artisan profile not found" for anyone who hasn't
+  // finished onboarding yet, so it can't be requested until a profile exists.
+  const artisanProfile = useQuery(api.getCurrentArtisanProfile());
+
+  const { data, refetch } = useQuery({
+    ...api.getAllServiceRequest(),
+    enabled: !!artisanProfile.data,
+  });
   const offers = useQuery(api.getArtisanOffers());
 
   const pendingRequests = data?.requests?.filter(

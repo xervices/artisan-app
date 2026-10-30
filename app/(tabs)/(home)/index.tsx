@@ -34,18 +34,21 @@ export default function Screen() {
   const { startTracking } = useBackgroundLocation();
   const { mutate: updateLocation } = useMutation(api.updateLocation());
 
-  const [serviceRequests, artisanProfile, earnings, offers, userOfWeek, newsPromotions, userJobs] =
-    useQueries({
-      queries: [
-        api.getAllServiceRequest(),
-        api.getCurrentArtisanProfile(),
-        api.getMyEarnings(),
-        api.getArtisanOffers(),
-        api.getActiveFeaturedProfiles(),
-        api.getNewsAndPromotions(),
-        api.getUserJobs(),
-      ],
-    });
+  // Fetched on its own, ahead of the rest: browse/nearby 404s "Artisan profile
+  // not found" for anyone who hasn't finished onboarding yet, so it can't be
+  // requested until we know a profile actually exists.
+  const artisanProfile = useQuery(api.getCurrentArtisanProfile());
+
+  const [serviceRequests, earnings, offers, userOfWeek, newsPromotions, userJobs] = useQueries({
+    queries: [
+      { ...api.getAllServiceRequest(), enabled: !!artisanProfile.data },
+      api.getMyEarnings(),
+      api.getArtisanOffers(),
+      api.getActiveFeaturedProfiles(),
+      api.getNewsAndPromotions(),
+      api.getUserJobs(),
+    ],
+  });
 
   const [isRefreshing, setIsRefreshing] = useState(false);
 

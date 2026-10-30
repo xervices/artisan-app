@@ -5,13 +5,21 @@ import { Layout } from '@/components/layout';
 import { LoadingState } from '@/components/loading-state';
 import { ServiceRequestData } from '@/hooks/types';
 import { useMarketplaceContext } from '@/providers/use-marketplace-context';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { AppState, View } from 'react-native';
 
 export default function Screen() {
-  const [artisanProfile, serviceRequests, offers] = useQueries({
-    queries: [api.getCurrentArtisanProfile(), api.getAllServiceRequest(), api.getArtisanOffers()],
+  // Fetched on its own, ahead of the rest: browse/nearby 404s "Artisan profile
+  // not found" for anyone who hasn't finished onboarding yet, so it can't be
+  // requested until we know a profile actually exists.
+  const artisanProfile = useQuery(api.getCurrentArtisanProfile());
+
+  const [serviceRequests, offers] = useQueries({
+    queries: [
+      { ...api.getAllServiceRequest(), enabled: !!artisanProfile.data },
+      api.getArtisanOffers(),
+    ],
   });
 
   const { requests } = useMarketplaceContext({

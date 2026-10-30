@@ -4,7 +4,7 @@ import { Text } from '../ui/text';
 import { ArrowLeft, Trash2 } from 'lucide-react-native';
 import { Image } from 'expo-image';
 import { LoadingIndicator } from '../ui/loading-indicator';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Label } from '../ui/label';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
@@ -15,15 +15,10 @@ import { formatCurrency } from '@/lib/utils';
 import { BankCard } from '../profile/bank-card';
 import { Icon } from '../ui/icon';
 import { OtpInput } from 'react-native-otp-entry';
-import * as z from 'zod';
 import { useForm } from '@tanstack/react-form';
 import { InputError } from '../ui/input-error';
 import { showErrorMessage, showSuccessMessage } from '@/api/helpers';
-
-const form1Schema = z.object({
-  bankAccountId: z.string().min(1, 'Select bank account.'),
-  amount: z.number().min(100, 'Amount cannot be less than 100.'),
-});
+import { createForm1Schema } from './withdraw-sheet.schema';
 
 export function WithdrawSheet(props: SheetProps<'withdraw-sheet'>) {
   const [currentStep, setCurrentStep] = useState<'1' | '2'>('1');
@@ -34,6 +29,9 @@ export function WithdrawSheet(props: SheetProps<'withdraw-sheet'>) {
   const { isPending, mutate } = useMutation(api.requestWithdrawal());
 
   const [pin, setPin] = useState('');
+
+  const availableBalance = earnings?.data?.availableBalance ?? 0;
+  const form1Schema = useMemo(() => createForm1Schema(availableBalance), [availableBalance]);
 
   const form1 = useForm({
     defaultValues: {

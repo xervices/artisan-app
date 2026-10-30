@@ -1,13 +1,31 @@
 import { queryOptions, mutationOptions } from '@tanstack/react-query';
 import { apiClient, publicApiClient } from './client';
 import { tokenStorage } from './token-storage';
-import { getErrorMessage, RequestBody } from './helpers';
-import { useAuthStore } from '@/store/auth-store';
+import { getErrorMessage, RequestBody, unwrapQueryData } from './helpers';
+import { useAuthStore, type UserType } from '@/store/auth-store';
 import { Platform } from 'react-native';
 import { getFileExtension } from '@/lib/utils';
 import { Video as VideoCompressor } from 'react-native-compressor';
+import { posthog } from '@/lib/posthog';
+import { posthogLogger } from '@/lib/posthog-logger';
 
 const normalizePath = (uri: string) => (Platform.OS === 'ios' ? uri.replace('file://', '') : uri);
+
+const identifyUser = (user: UserType) => {
+  const personProperties: Record<string, string | boolean> = {
+    email: user.email,
+    role: user.role,
+    email_verified: user.emailVerified,
+    phone_verified: user.phoneVerified,
+    is_artisan: user.isArtisan,
+  };
+
+  if (user.profile?.fullName) {
+    personProperties.name = user.profile.fullName;
+  }
+
+  posthog?.identify(user.id, { $set: personProperties });
+};
 
 const maybeCompressVideo = async (uri: string, mimeType?: string): Promise<string> => {
   if (!mimeType?.startsWith('video/')) return uri;
@@ -25,18 +43,18 @@ export const api = {
     queryOptions({
       queryKey: ['health'],
       queryFn: async () => {
-        const { data } = await publicApiClient.GET('/api/health');
+        const result = await publicApiClient.GET('/api/health');
 
-        return data;
+        return unwrapQueryData(result, 'Health check failed');
       },
     }),
   ping: () =>
     queryOptions({
       queryKey: ['health', 'ping'],
       queryFn: async () => {
-        const { data } = await publicApiClient.GET('/api/health/ping');
+        const result = await publicApiClient.GET('/api/health/ping');
 
-        return data;
+        return unwrapQueryData(result, 'Health check failed');
       },
     }),
 
@@ -66,7 +84,10 @@ export const api = {
         }
 
         if (data.user) {
+          identifyUser(data.user);
           useAuthStore.getState().setUser(data.user);
+          posthog?.capture('user_logged_in', { login_method: 'password' });
+          posthogLogger.info('Password authentication completed');
         }
 
         return data;
@@ -89,7 +110,9 @@ export const api = {
         }
 
         if (data.user) {
+          identifyUser(data.user);
           useAuthStore.getState().setUser(data.user);
+          posthog?.capture('device_verified');
         }
 
         return data;
@@ -112,7 +135,9 @@ export const api = {
         }
 
         if (data.user) {
+          identifyUser(data.user);
           useAuthStore.getState().setUser(data.user);
+          posthog?.capture('account_registered');
         }
 
         return data;
@@ -129,6 +154,8 @@ export const api = {
         if (error) {
           throw new Error(getErrorMessage(error, 'Account verification failed'));
         }
+
+        posthog?.capture('account_verified');
 
         return data;
       },
@@ -239,11 +266,10 @@ export const api = {
     queryOptions({
       queryKey: ['users', 'me'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/users/me');
+        const result = await apiClient.GET('/api/users/me');
+        const data = unwrapQueryData(result, 'Failed to load your profile');
 
-        if (data) {
-          useAuthStore.getState().setUser(data);
-        }
+        useAuthStore.getState().setUser(data);
 
         return data;
       },
@@ -296,6 +322,8 @@ export const api = {
         if (error) {
           throw new Error(getErrorMessage(error, 'Profile update failed'));
         }
+
+        posthog?.capture('profile_updated');
 
         return data;
       },
@@ -554,10 +582,13 @@ export const api = {
     queryOptions({
       queryKey: ['artisans', 'me'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/artisans/me');
+        const result = await apiClient.GET('/api/artisans/me');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load your artisan profile');
       },
+      // 404s for any artisan who hasn't finished onboarding yet — an expected,
+      // non-transient state, not worth React Query's default retry storm.
+      retry: false,
     }),
   verifyNIN: () => {
     return {
@@ -578,18 +609,18 @@ export const api = {
     queryOptions({
       queryKey: ['levels', 'all'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/artisans/levels');
+        const result = await apiClient.GET('/api/artisans/levels');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load artisan levels');
       },
     }),
   getMyLevel: () =>
     queryOptions({
       queryKey: ['level', 'me'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/artisans/me/level');
+        const result = await apiClient.GET('/api/artisans/me/level');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load your level');
       },
     }),
   toggleAvailability: () => {
@@ -626,9 +657,9 @@ export const api = {
     queryOptions({
       queryKey: ['categories'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/categories');
+        const result = await apiClient.GET('/api/categories');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load categories');
       },
     }),
 
@@ -637,7 +668,7 @@ export const api = {
     queryOptions({
       queryKey: ['service-request', id],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/service-requests/{id}', {
+        const result = await apiClient.GET('/api/service-requests/{id}', {
           params: {
             path: {
               id,
@@ -645,7 +676,7 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load service request');
       },
       refetchInterval: 5000,
     }),
@@ -653,7 +684,7 @@ export const api = {
     queryOptions({
       queryKey: ['service-request', 'all', 'nearby'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/service-requests/browse/nearby', {
+        const result = await apiClient.GET('/api/service-requests/browse/nearby', {
           params: {
             query: {
               limit: '50',
@@ -662,7 +693,7 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load nearby service requests');
       },
     }),
 
@@ -671,16 +702,16 @@ export const api = {
     queryOptions({
       queryKey: ['artisan', 'offers'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/offers/my-offers');
+        const result = await apiClient.GET('/api/offers/my-offers');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load your offers');
       },
     }),
   getOffersHistory: (id: string) =>
     queryOptions({
       queryKey: ['artisan', 'offers', 'history', id],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/offers/{id}/history', {
+        const result = await apiClient.GET('/api/offers/{id}/history', {
           params: {
             path: {
               id,
@@ -688,14 +719,14 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load offer history');
       },
     }),
   getServiceOffers: (id: string) =>
     queryOptions({
       queryKey: ['artisan', 'offers', 'service', id],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/offers/service-request/{id}', {
+        const result = await apiClient.GET('/api/offers/service-request/{id}', {
           params: {
             path: {
               id,
@@ -703,7 +734,7 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load offers for this request');
       },
     }),
   createNewOffer: () => {
@@ -718,6 +749,8 @@ export const api = {
         if (error) {
           throw new Error(getErrorMessage(error, 'offer failed to send.'));
         }
+
+        posthog?.capture('offer_sent');
 
         return data;
       },
@@ -740,6 +773,8 @@ export const api = {
           throw new Error(getErrorMessage(error, 'counter offer failed to send.'));
         }
 
+        posthog?.capture('offer_countered');
+
         return data;
       },
     };
@@ -760,6 +795,8 @@ export const api = {
           throw new Error(getErrorMessage(error, 'response to offer failed to send.'));
         }
 
+        posthog?.capture('offer_responded');
+
         return data;
       },
     };
@@ -779,6 +816,8 @@ export const api = {
           throw new Error(getErrorMessage(error, 'response to offer failed to send.'));
         }
 
+        posthog?.capture('offer_withdrawn');
+
         return data;
       },
     };
@@ -789,16 +828,16 @@ export const api = {
     queryOptions({
       queryKey: ['user', 'jobs'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/jobs');
+        const result = await apiClient.GET('/api/jobs');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load jobs');
       },
     }),
   getJobDetail: (id: string) =>
     queryOptions({
       queryKey: ['job', id],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/jobs/{id}', {
+        const result = await apiClient.GET('/api/jobs/{id}', {
           params: {
             path: {
               id,
@@ -806,7 +845,7 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load job details');
       },
     }),
   startJob: (id: string) => {
@@ -847,6 +886,8 @@ export const api = {
         if (error) {
           throw new Error(getErrorMessage(error, 'failed to start job.'));
         }
+
+        posthog?.capture('job_started');
 
         return data;
       },
@@ -892,6 +933,8 @@ export const api = {
           throw new Error(getErrorMessage(error, 'failed to mark as complete job.'));
         }
 
+        posthog?.capture('job_completed');
+
         return data;
       },
     };
@@ -912,6 +955,8 @@ export const api = {
           throw new Error(getErrorMessage(error, 'failed to cancel job.'));
         }
 
+        posthog?.capture('job_cancelled');
+
         return data;
       },
     };
@@ -922,7 +967,7 @@ export const api = {
     queryOptions({
       queryKey: ['reviews', 'stats', 'customer', customerId],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/reviews/customer/{customerId}/stats', {
+        const result = await apiClient.GET('/api/reviews/customer/{customerId}/stats', {
           params: {
             path: {
               customerId,
@@ -930,14 +975,14 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load review stats');
       },
     }),
   getCustomerReviews: (customerId: string) =>
     queryOptions({
       queryKey: ['reviews', 'customer', customerId],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/reviews/customer/{customerId}', {
+        const result = await apiClient.GET('/api/reviews/customer/{customerId}', {
           params: {
             path: {
               customerId,
@@ -945,7 +990,7 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load reviews');
       },
     }),
   createReview: () => {
@@ -959,6 +1004,13 @@ export const api = {
           throw new Error(getErrorMessage(error, 'Failed to submit review'));
         }
 
+        const rating =
+          (credentials.punctualityRating +
+            credentials.communicationRating +
+            credentials.qualityRating) /
+          3;
+        posthog?.capture('review_submitted', { rating });
+
         return data;
       },
     };
@@ -967,7 +1019,7 @@ export const api = {
     queryOptions({
       queryKey: ['job', 'review', 'can', jobId],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/reviews/can-review/{jobId}', {
+        const result = await apiClient.GET('/api/reviews/can-review/{jobId}', {
           params: {
             path: {
               jobId,
@@ -975,7 +1027,7 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to check review eligibility');
       },
     }),
 
@@ -984,7 +1036,7 @@ export const api = {
     queryOptions({
       queryKey: ['job', 'chat', 'room', jobId],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/chat/jobs/{jobId}', {
+        const result = await apiClient.GET('/api/chat/jobs/{jobId}', {
           params: {
             path: {
               jobId,
@@ -992,14 +1044,14 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load chat room');
       },
     }),
   getMessagesChatRoom: (id: string) =>
     queryOptions({
       queryKey: ['chat', 'room', id, 'messages'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/chat/rooms/{id}/messages', {
+        const result = await apiClient.GET('/api/chat/rooms/{id}/messages', {
           params: {
             path: {
               id,
@@ -1007,7 +1059,7 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load messages');
       },
     }),
   sendMessage: (id: string) => {
@@ -1026,6 +1078,8 @@ export const api = {
           throw new Error(getErrorMessage(error, 'Failed to send message.'));
         }
 
+        posthog?.capture('chat_message_sent');
+
         return data;
       },
     };
@@ -1036,18 +1090,18 @@ export const api = {
     queryOptions({
       queryKey: ['notifications', 'unread'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/notifications/unread-count');
+        const result = await apiClient.GET('/api/notifications/unread-count');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load unread count');
       },
     }),
   getMyNotifications: () =>
     queryOptions({
       queryKey: ['notifications', 'me'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/notifications');
+        const result = await apiClient.GET('/api/notifications');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load notifications');
       },
     }),
   markAllNotificationAsRead: () => {
@@ -1137,27 +1191,27 @@ export const api = {
     queryOptions({
       queryKey: ['referrals'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/referrals/me');
+        const result = await apiClient.GET('/api/referrals/me');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load referral info');
       },
     }),
   getMyDiscounts: () =>
     queryOptions({
       queryKey: ['discounts'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/promotions/discounts');
+        const result = await apiClient.GET('/api/promotions/discounts');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load discounts');
       },
     }),
   getMyPromotions: () =>
     queryOptions({
       queryKey: ['promotions'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/promotions/me');
+        const result = await apiClient.GET('/api/promotions/me');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load promotions');
       },
     }),
   applyReferralCode: () => {
@@ -1196,9 +1250,9 @@ export const api = {
     queryOptions({
       queryKey: ['broadcasts', 'active'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/broadcasts/active');
+        const result = await apiClient.GET('/api/broadcasts/active');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load broadcasts');
       },
     }),
   dismissBroadcast: (id: string) => {
@@ -1226,7 +1280,7 @@ export const api = {
     queryOptions({
       queryKey: ['profiles', 'active', 'featured'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/featured-profiles', {
+        const result = await apiClient.GET('/api/featured-profiles', {
           params: {
             query: {
               type: 'artisan',
@@ -1234,7 +1288,7 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load featured profiles');
       },
     }),
 
@@ -1243,7 +1297,7 @@ export const api = {
     queryOptions({
       queryKey: ['news', 'promotions'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/promotion-slides', {
+        const result = await apiClient.GET('/api/promotion-slides', {
           params: {
             query: {
               audience: 'artisans',
@@ -1251,7 +1305,7 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load news and promotions');
       },
     }),
 
@@ -1267,6 +1321,8 @@ export const api = {
           throw new Error(getErrorMessage(error, 'Login failed'));
         }
 
+        posthog?.capture('support_ticket_created');
+
         return data;
       },
     };
@@ -1275,9 +1331,9 @@ export const api = {
     queryOptions({
       queryKey: ['support', 'whatsapp'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/support/whatsapp-links');
+        const result = await apiClient.GET('/api/support/whatsapp-links');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load support links');
       },
     }),
 
@@ -1293,6 +1349,8 @@ export const api = {
           throw new Error(getErrorMessage(error, 'Failed to submit rating'));
         }
 
+        posthog?.capture('app_rating_submitted', { rating: credentials.rating });
+
         return data;
       },
     };
@@ -1301,9 +1359,9 @@ export const api = {
     queryOptions({
       queryKey: ['app-ratings'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/app-ratings/me');
+        const result = await apiClient.GET('/api/app-ratings/me');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load app ratings');
       },
     }),
 
@@ -1355,18 +1413,18 @@ export const api = {
     queryOptions({
       queryKey: ['banks', 'nigerian'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/bank-accounts/banks');
+        const result = await apiClient.GET('/api/bank-accounts/banks');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load bank list');
       },
     }),
   getBankAccounts: () =>
     queryOptions({
       queryKey: ['bank-accounts'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/bank-accounts');
+        const result = await apiClient.GET('/api/bank-accounts');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load bank accounts');
       },
     }),
   addBankAccount: () => {
@@ -1503,6 +1561,9 @@ export const api = {
           throw new Error(getErrorMessage(error, 'Failed to create dispute.'));
         }
 
+        const dispute = credentials as unknown as { disputeType: string };
+        posthog?.capture('dispute_created', { dispute_type: dispute.disputeType });
+
         return data;
       },
     };
@@ -1511,16 +1572,16 @@ export const api = {
     queryOptions({
       queryKey: ['disputes'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/disputes');
+        const result = await apiClient.GET('/api/disputes');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load disputes');
       },
     }),
   getDisputeDetail: (id: string) =>
     queryOptions({
       queryKey: ['disputes', id],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/disputes/{id}', {
+        const result = await apiClient.GET('/api/disputes/{id}', {
           params: {
             path: {
               id,
@@ -1528,7 +1589,7 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load dispute details');
       },
     }),
   addDisputeEvidence: (id: string) => {
@@ -1557,9 +1618,9 @@ export const api = {
     queryOptions({
       queryKey: ['earnings'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/earnings');
+        const result = await apiClient.GET('/api/earnings');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load earnings');
       },
     }),
   getTransactionHistory: ({
@@ -1576,7 +1637,7 @@ export const api = {
     queryOptions({
       queryKey: ['transactions', endDate, period, startDate, type],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/transactions', {
+        const result = await apiClient.GET('/api/transactions', {
           params: {
             query: {
               endDate,
@@ -1587,16 +1648,16 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load transaction history');
       },
     }),
   getCommissionRate: () =>
     queryOptions({
       queryKey: ['commission', 'rate'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/earnings/commission-rate');
+        const result = await apiClient.GET('/api/earnings/commission-rate');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load commission rate');
       },
     }),
 
@@ -1622,16 +1683,16 @@ export const api = {
     queryOptions({
       queryKey: ['privacy'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/privacy-policy');
+        const result = await apiClient.GET('/api/privacy-policy');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load privacy policy');
       },
     }),
   getTerms: () =>
     queryOptions({
       queryKey: ['terms'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/terms-and-conditions', {
+        const result = await apiClient.GET('/api/terms-and-conditions', {
           params: {
             query: {
               app: 'pro',
@@ -1639,25 +1700,25 @@ export const api = {
           },
         });
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load terms and conditions');
       },
     }),
   getCancellationPolicy: () =>
     queryOptions({
       queryKey: ['cancellation', 'policy'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/cancellation-policy');
+        const result = await apiClient.GET('/api/cancellation-policy');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load cancellation policy');
       },
     }),
   getAbout: () =>
     queryOptions({
       queryKey: ['about', 'xervices'],
       queryFn: async () => {
-        const { data } = await apiClient.GET('/api/about-xervices');
+        const result = await apiClient.GET('/api/about-xervices');
 
-        return data;
+        return unwrapQueryData(result, 'Failed to load information');
       },
     }),
 };

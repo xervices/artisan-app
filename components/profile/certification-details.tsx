@@ -30,7 +30,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { LoadingState } from '../loading-state';
 import { NIGERIAN_STATES } from '@/store/data';
 import { DateInput } from '../ui/date-input';
-import { formatSizeToMB } from '@/app/verify/step-2';
+import { formatSizeToMB } from '@/lib/verify/step-2.schema';
 import { emojiRegex } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
 

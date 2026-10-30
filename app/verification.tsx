@@ -1,6 +1,6 @@
 import { Text } from '@/components/ui/text';
 import * as React from 'react';
-import { Pressable, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
 import { Layout } from '@/components/layout';
 import { AuthHeader } from '@/components/auth-header';
 import { Image } from 'expo-image';
@@ -10,8 +10,10 @@ import { Button } from '@/components/ui/button';
 import { SheetManager } from 'react-native-actions-sheet';
 import { useAuthStore } from '@/store/auth-store';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCameraPermissions } from 'expo-camera';
 import { api } from '@/api';
 import { showErrorMessage } from '@/api/helpers';
+import { decideCameraPermissionAction } from '@/lib/verification.utils';
 
 export default function Screen() {
   const { user } = useAuthStore();
@@ -19,6 +21,80 @@ export default function Screen() {
   const { refetch, isLoading, isRefetching } = useQuery(api.getCurrentArtisanProfile());
 
   const { mutate, isPending } = useMutation(api.toggleArtisanVerification());
+
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+
+  const openVerificationSheet = () => {
+    SheetManager.show('verification-profile-sheet', {
+      payload: {
+        metadata: {
+          userId: user?.id,
+        },
+        userData: {
+          email: user?.email,
+        },
+        onSuccess(result) {
+          mutate(
+            {},
+            {
+              onSuccess: () => {
+                refetch().finally(() => {
+                  if (router.canGoBack()) {
+                    router.back();
+                  } else {
+                    router.replace('/(tabs)/(home)');
+                  }
+                });
+              },
+              onError: (err) => {
+                showErrorMessage(err?.message);
+              },
+            }
+          );
+        },
+        onError(result) {
+          showErrorMessage(result.message || 'Verification failed. Please try again.');
+        },
+        onClose() {
+          // The widget may have reported a result we don't auto-detect, or the
+          // user may have completed it and backed out manually — refetch so the
+          // banner on the home screen reflects whatever actually happened.
+          refetch();
+        },
+      },
+    });
+  };
+
+  const handleStartVerification = async () => {
+    // Checked up front — see verification.utils.ts for why. A WebView camera
+    // request has no good way to surface "permanently denied" to the user,
+    // so the selfie step would otherwise just hang with no feedback.
+    const action = decideCameraPermissionAction(cameraPermission);
+
+    if (action.kind === 'proceed') {
+      openVerificationSheet();
+      return;
+    }
+
+    if (action.kind === 'blocked') {
+      showErrorMessage(
+        'Camera access is required to verify your identity. Please enable it in Settings.'
+      );
+      Linking.openSettings();
+      return;
+    }
+
+    const result = await requestCameraPermission();
+    if (result.granted) {
+      openVerificationSheet();
+    } else if (!result.canAskAgain) {
+      showErrorMessage(
+        'Camera access is required to verify your identity. Please enable it in Settings.'
+      );
+    } else {
+      showErrorMessage('Camera access is required to verify your identity.');
+    }
+  };
 
   return (
     <Layout
@@ -99,37 +175,7 @@ export default function Screen() {
             className="w-full"
             isLoading={isLoading || isRefetching || isPending}
             disabled={isLoading || isRefetching || isPending}
-            onPress={() =>
-              SheetManager.show('verification-profile-sheet', {
-                payload: {
-                  metadata: {
-                    userId: user?.id,
-                  },
-                  userData: {
-                    email: user?.email,
-                  },
-                  onSuccess(result) {
-                    mutate(
-                      {},
-                      {
-                        onSuccess: () => {
-                          refetch().finally(() => {
-                            if (router.canGoBack()) {
-                              router.back();
-                            } else {
-                              router.replace('/(tabs)/(home)');
-                            }
-                          });
-                        },
-                        onError: (err) => {
-                          showErrorMessage(err?.message);
-                        },
-                      }
-                    );
-                  },
-                },
-              })
-            }>
+            onPress={handleStartVerification}>
             Start Verification
           </Button>
           <Text className="mt-4 text-center font-cabinet-medium text-xs text-muted-foreground">

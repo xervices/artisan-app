@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useForm } from '@tanstack/react-form';
 import { Info, X } from 'lucide-react-native';
-import * as z from 'zod';
 import {
   NativeSelectScrollView,
   Select,
@@ -35,10 +34,7 @@ import { UploadedMedia } from '@/components/uploaded-media';
 import { TriggerRef } from '@rn-primitives/dropdown-menu';
 import { tokenStorage } from '@/api/token-storage';
 import { useAuthStore } from '@/store/auth-store';
-
-const formSchema = z.object({
-  categoryIds: z.array(z.string()).min(1, 'Select at least 1 category'),
-});
+import { formSchema } from '@/lib/become-artisan.schema';
 
 export default function Screen() {
   const { isRefetching, refetch, isLoading, data } = useQuery(api.getAllCategories());
