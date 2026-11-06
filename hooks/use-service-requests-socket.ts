@@ -42,7 +42,9 @@ export const useServiceRequestsSocket = ({
 
     // Connect to the specific namespace
     const socket: ServiceRequestSocket = io(`${SOCKET_URL}/service-requests`, {
-      transports: ['websocket'],
+      // websocket-only has no fallback when the initial upgrade handshake hiccups on a
+      // flaky mobile connection (NAT, weak wifi, cellular handoff).
+      transports: ['polling', 'websocket'],
       autoConnect: true,
       reconnection: true,
       reconnectionAttempts: Infinity,

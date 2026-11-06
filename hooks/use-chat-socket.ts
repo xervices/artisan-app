@@ -75,7 +75,9 @@ export const useChatSocket = ({
       }
 
       socket = io(`${SOCKET_URL}/chat`, {
-        transports: ['websocket'],
+        // websocket-only has no fallback when the initial upgrade handshake hiccups on a
+        // flaky mobile connection (NAT, weak wifi, cellular handoff).
+        transports: ['polling', 'websocket'],
         reconnection: true,
         reconnectionAttempts: Infinity,
         reconnectionDelay: 1000,

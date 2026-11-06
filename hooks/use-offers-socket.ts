@@ -27,7 +27,9 @@ export const useOffersSocket = ({
   useEffect(() => {
     if (!autoConnect) return;
     const socket: OffersSocket = io(`${SOCKET_URL}/offers`, {
-      transports: ['websocket'],
+      // websocket-only has no fallback when the initial upgrade handshake hiccups on a
+      // flaky mobile connection (NAT, weak wifi, cellular handoff).
+      transports: ['polling', 'websocket'],
       autoConnect: true,
     });
     socketRef.current = socket;
