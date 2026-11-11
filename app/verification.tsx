@@ -13,7 +13,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCameraPermissions } from 'expo-camera';
 import { api } from '@/api';
 import { showErrorMessage } from '@/api/helpers';
-import { decideCameraPermissionAction } from '@/lib/verification.utils';
+import { Input } from '@/components/ui/input';
+import { decideCameraPermissionAction, isValidNin, normalizeNin } from '@/lib/verification.utils';
 
 export default function Screen() {
   const { user } = useAuthStore();
@@ -22,9 +23,78 @@ export default function Screen() {
 
   const { mutate, isPending } = useMutation(api.toggleArtisanVerification());
 
+  const { data: verificationConfig, isLoading: isConfigLoading } = useQuery(
+    api.getVerificationConfig()
+  );
+
+  const { mutate: startVerification, isPending: isStarting } = useMutation(api.startVerification());
+
+  // Smile ID needs the NIN before the hosted flow opens; Dojah collects it in its widget.
+  const [showNinStep, setShowNinStep] = React.useState(false);
+  const [nin, setNin] = React.useState('');
+
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
-  const openVerificationSheet = () => {
+  const leaveScreen = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)/(home)');
+    }
+  };
+
+  const openSmileIdSheet = (url: string, redirectUrl: string) => {
+    SheetManager.show('verification-profile-sheet', {
+      payload: {
+        smileId: { url, redirectUrl },
+        onSuccess() {
+          // The server already moved the profile to in_progress when the link was
+          // created, and the result arrives by webhook — just pick up the new status.
+          refetch().finally(leaveScreen);
+        },
+        onError(result) {
+          showErrorMessage(result.message || 'Verification failed. Please try again.');
+        },
+        onClose() {
+          refetch();
+        },
+      },
+    });
+  };
+
+  const submitNin = () => {
+    if (!isValidNin(nin)) {
+      showErrorMessage('Please enter your 11-digit NIN.');
+      return;
+    }
+
+    startVerification(
+      { idNumber: nin },
+      {
+        onSuccess: (result) => {
+          if (result.provider === 'smileid' && result.url && result.redirectUrl) {
+            openSmileIdSheet(result.url, result.redirectUrl);
+          } else {
+            // Provider was switched back to Dojah between loading the screen and submitting.
+            openDojahSheet();
+          }
+        },
+        onError: (err) => {
+          showErrorMessage(err?.message);
+        },
+      }
+    );
+  };
+
+  const beginVerification = () => {
+    if (verificationConfig?.provider === 'smileid') {
+      setShowNinStep(true);
+    } else {
+      openDojahSheet();
+    }
+  };
+
+  const openDojahSheet = () => {
     SheetManager.show('verification-profile-sheet', {
       payload: {
         metadata: {
@@ -72,7 +142,7 @@ export default function Screen() {
     const action = decideCameraPermissionAction(cameraPermission);
 
     if (action.kind === 'proceed') {
-      openVerificationSheet();
+      beginVerification();
       return;
     }
 
@@ -86,7 +156,7 @@ export default function Screen() {
 
     const result = await requestCameraPermission();
     if (result.granted) {
-      openVerificationSheet();
+      beginVerification();
     } else if (!result.canAskAgain) {
       showErrorMessage(
         'Camera access is required to verify your identity. Please enable it in Settings.'
@@ -143,40 +213,71 @@ export default function Screen() {
             </View>
           </View>
 
-          <View className="w-full gap-6">
-            <View className="flex-row items-start gap-4 rounded-2xl border border-border bg-card p-4">
-              <View className="rounded-full bg-[#0A0A0B]/10 p-2.5">
-                <IdCard size={24} color="#0A0A0B" />
-              </View>
-              <View className="flex-1 gap-1">
-                <Text className="font-cabinet-bold text-base text-foreground">Government ID</Text>
-                <Text className="font-cabinet-medium text-sm text-muted-foreground">
-                  Government approved id BVN and NIN number
-                </Text>
-              </View>
+          {showNinStep ? (
+            <View className="w-full gap-2">
+              <Text className="font-cabinet-bold text-base text-foreground">
+                National Identification Number (NIN)
+              </Text>
+              <Input
+                value={nin}
+                onChangeText={(value) => setNin(normalizeNin(value))}
+                placeholder="Enter your 11-digit NIN"
+                keyboardType="number-pad"
+                maxLength={11}
+                autoFocus
+                returnKeyType="done"
+                onSubmitEditing={submitNin}
+              />
+              <Text className="font-cabinet-medium text-xs text-muted-foreground">
+                Don't know your NIN? Dial *346# from the phone number linked to it. Next, you'll
+                take a quick selfie to confirm it's you.
+              </Text>
             </View>
+          ) : (
+            <View className="w-full gap-6">
+              <View className="flex-row items-start gap-4 rounded-2xl border border-border bg-card p-4">
+                <View className="rounded-full bg-[#0A0A0B]/10 p-2.5">
+                  <IdCard size={24} color="#0A0A0B" />
+                </View>
+                <View className="flex-1 gap-1">
+                  <Text className="font-cabinet-bold text-base text-foreground">Government ID</Text>
+                  <Text className="font-cabinet-medium text-sm text-muted-foreground">
+                    Government approved id BVN and NIN number
+                  </Text>
+                </View>
+              </View>
 
-            <View className="flex-row items-start gap-4 rounded-2xl border border-border bg-card p-4">
-              <View className="rounded-full bg-[#0A0A0B]/10 p-2.5">
-                <ScanFace size={24} color="#0A0A0B" />
-              </View>
-              <View className="flex-1 gap-1">
-                <Text className="font-cabinet-bold text-base text-foreground">Liveness Check</Text>
-                <Text className="font-cabinet-medium text-sm text-muted-foreground">
-                  Take a quick liveness check to prove you're a real person.
-                </Text>
+              <View className="flex-row items-start gap-4 rounded-2xl border border-border bg-card p-4">
+                <View className="rounded-full bg-[#0A0A0B]/10 p-2.5">
+                  <ScanFace size={24} color="#0A0A0B" />
+                </View>
+                <View className="flex-1 gap-1">
+                  <Text className="font-cabinet-bold text-base text-foreground">
+                    Liveness Check
+                  </Text>
+                  <Text className="font-cabinet-medium text-sm text-muted-foreground">
+                    Take a quick liveness check to prove you're a real person.
+                  </Text>
+                </View>
               </View>
             </View>
-          </View>
+          )}
         </View>
 
         <View>
           <Button
             className="w-full"
-            isLoading={isLoading || isRefetching || isPending}
-            disabled={isLoading || isRefetching || isPending}
-            onPress={handleStartVerification}>
-            Start Verification
+            isLoading={isLoading || isRefetching || isPending || isConfigLoading || isStarting}
+            disabled={
+              isLoading ||
+              isRefetching ||
+              isPending ||
+              isConfigLoading ||
+              isStarting ||
+              (showNinStep && !isValidNin(nin))
+            }
+            onPress={showNinStep ? submitNin : handleStartVerification}>
+            {showNinStep ? 'Continue' : 'Start Verification'}
           </Button>
           <Text className="mt-4 text-center font-cabinet-medium text-xs text-muted-foreground">
             Your data is securely stored and never shared without your consent.

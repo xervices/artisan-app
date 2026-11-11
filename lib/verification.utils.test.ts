@@ -1,4 +1,4 @@
-import { decideCameraPermissionAction } from './verification.utils';
+import { decideCameraPermissionAction, isValidNin, normalizeNin } from './verification.utils';
 
 describe('decideCameraPermissionAction', () => {
   it('proceeds straight to the widget when permission is already granted', () => {
@@ -28,5 +28,28 @@ describe('decideCameraPermissionAction', () => {
   it('requests permission when the permission state is not yet known', () => {
     expect(decideCameraPermissionAction(null)).toEqual({ kind: 'request' });
     expect(decideCameraPermissionAction(undefined)).toEqual({ kind: 'request' });
+  });
+});
+
+describe('normalizeNin', () => {
+  it('strips spaces, dashes and other non-digits from pasted values', () => {
+    expect(normalizeNin('123 4567-8901')).toBe('12345678901');
+  });
+
+  it('caps the value at 11 digits', () => {
+    expect(normalizeNin('123456789012345')).toBe('12345678901');
+  });
+});
+
+describe('isValidNin', () => {
+  it('accepts exactly 11 digits', () => {
+    expect(isValidNin('12345678901')).toBe(true);
+  });
+
+  it('rejects too short, too long and non-numeric values', () => {
+    expect(isValidNin('1234567890')).toBe(false);
+    expect(isValidNin('123456789012')).toBe(false);
+    expect(isValidNin('1234567890a')).toBe(false);
+    expect(isValidNin('')).toBe(false);
   });
 });

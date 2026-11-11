@@ -11,7 +11,18 @@ export type CameraPermissionAction =
   | { kind: 'blocked' };
 
 /**
- * Decides what to do before opening the Dojah verification WebView, based on
+ * Strips everything but digits so pasted values like "123 4567 8901" still work.
+ */
+export function normalizeNin(input: string): string {
+  return input.replace(/\D/g, '').slice(0, 11);
+}
+
+export function isValidNin(nin: string): boolean {
+  return /^\d{11}$/.test(nin);
+}
+
+/**
+ * Decides what to do before opening the verification WebView, based on
  * the current camera permission state.
  *
  * This exists because the WebView's own getUserMedia request has no good way

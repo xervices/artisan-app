@@ -4780,6 +4780,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/verification/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get identity verification config
+         * @description Which verification flow the app should show. 'smileid' needs the NIN up front; 'dojah' collects it inside its widget.
+         */
+        get: operations["VerificationController_getVerificationConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/verification/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start identity verification
+         * @description Returns the verification flow to open. With provider 'smileid', open `url` in a WebView and close it on navigation to `redirectUrl`; the result arrives by webhook.
+         */
+        post: operations["VerificationController_startVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -9394,6 +9434,30 @@ export interface components {
              * @example 1.0.0
              */
             appVersion?: string;
+        };
+        VerificationConfigResponseDto: {
+            /** @enum {string} */
+            provider: "dojah" | "smileid";
+        };
+        StartVerificationDto: {
+            /**
+             * @description 11-digit National Identification Number (NIN)
+             * @example 12345678901
+             */
+            idNumber: string;
+        };
+        StartVerificationResponseDto: {
+            /**
+             * @description Which flow to open. 'dojah' means use the legacy in-app widget.
+             * @enum {string}
+             */
+            provider: "dojah" | "smileid";
+            /** @description Smile Link to open in the WebView */
+            url?: string;
+            /** @description The WebView should close when it navigates here. Not proof of success. */
+            redirectUrl?: string;
+            /** @description When the link stops working */
+            expiresAt?: string;
         };
     };
     responses: never;
@@ -19798,6 +19862,66 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VerificationController_getVerificationConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerificationConfigResponseDto"];
+                };
+            };
+        };
+    };
+    VerificationController_startVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartVerificationDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartVerificationResponseDto"];
+                };
+            };
+            /** @description Already verified, or NIN already linked to another account */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Smile ID unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
             };
         };
     };

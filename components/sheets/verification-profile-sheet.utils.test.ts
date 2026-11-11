@@ -4,6 +4,7 @@ import {
   classifyVerificationUrl,
   DOJAH_BASE_URL,
   DOJAH_WIDGET_ID,
+  isSmileIdFlowFinished,
 } from './verification-profile-sheet.utils';
 
 describe('buildVerificationUrl', () => {
@@ -151,5 +152,28 @@ describe('classifyVerificationUrl', () => {
   it('classifies an unrelated in-widget navigation as unrecognized', () => {
     const outcome = classifyVerificationUrl('https://identity.dojah.io/step/liveness', callbackUrl);
     expect(outcome).toEqual({ kind: 'unrecognized' });
+  });
+});
+
+describe('isSmileIdFlowFinished', () => {
+  const redirectUrl = 'https://api.example.com/api/verification/smileid/complete';
+
+  it('is true on the redirect URL itself', () => {
+    expect(isSmileIdFlowFinished(redirectUrl, redirectUrl)).toBe(true);
+  });
+
+  it('is true when Smile ID appends query params or a fragment', () => {
+    expect(isSmileIdFlowFinished(`${redirectUrl}?status=submitted`, redirectUrl)).toBe(true);
+    expect(isSmileIdFlowFinished(`${redirectUrl}#done`, redirectUrl)).toBe(true);
+  });
+
+  it('is false while still inside the hosted flow', () => {
+    expect(
+      isSmileIdFlowFinished('https://links.usesmileid.com/v3/9544/ref-1/selfie', redirectUrl)
+    ).toBe(false);
+  });
+
+  it('is false for a URL that merely starts with the same characters', () => {
+    expect(isSmileIdFlowFinished(`${redirectUrl}-other`, redirectUrl)).toBe(false);
   });
 });

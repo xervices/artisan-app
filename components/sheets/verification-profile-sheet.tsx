@@ -3,7 +3,7 @@ import ActionSheet, { SheetManager, SheetProps } from 'react-native-actions-shee
 import { Text } from '../ui/text';
 import { ArrowLeft } from 'lucide-react-native';
 import { WebView, WebViewMessageEvent, WebViewNavigation } from 'react-native-webview';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator } from 'react-native';
 import {
   VerificationMetadata,
@@ -12,6 +12,7 @@ import {
   buildVerificationUrl,
   classifyVerificationMessage,
   classifyVerificationUrl,
+  isSmileIdFlowFinished,
 } from './verification-profile-sheet.utils';
 
 const screenHeight = Dimensions.get('window').height;
@@ -23,8 +24,12 @@ export type {
 } from './verification-profile-sheet.utils';
 
 export interface VerificationProfileSheetPayload {
+  /** Dojah only: prefilled widget data. */
   userData?: VerificationUserData;
+  /** Dojah only: echoed back on the webhook. */
   metadata?: VerificationMetadata;
+  /** Smile ID: hosted link from POST /verification/start. When set, Dojah is not used. */
+  smileId?: { url: string; redirectUrl: string };
   onSuccess?: (result: VerificationResult) => void;
   onError?: (error: VerificationResult) => void;
   onClose?: () => void;
@@ -32,14 +37,19 @@ export interface VerificationProfileSheetPayload {
 
 export function VerificationProfileSheet(props: SheetProps<'verification-profile-sheet'>) {
   const [isLoading, setIsLoading] = useState(true);
+  // onNavigationStateChange fires several times per URL (load start/end).
+  const finishedRef = useRef(false);
 
-  const { userData, metadata, onSuccess, onError, onClose } = props.payload ?? {};
+  const { userData, metadata, smileId, onSuccess, onError, onClose } = props.payload ?? {};
 
-  const verificationUrl = buildVerificationUrl(userData, metadata);
+  const verificationUrl = smileId?.url ?? buildVerificationUrl(userData, metadata);
 
   const callbackUrl = 'https://example.com/';
 
   const handleWebViewMessage = (event: WebViewMessageEvent) => {
+    // Only the Dojah widget talks to us over postMessage.
+    if (smileId) return;
+
     const outcome = classifyVerificationMessage(event.nativeEvent.data);
 
     switch (outcome.kind) {
@@ -59,6 +69,17 @@ export function VerificationProfileSheet(props: SheetProps<'verification-profile
   };
 
   const handleNavigationStateChange = (navState: WebViewNavigation) => {
+    if (smileId) {
+      // Reaching the redirect means "submitted", not "passed" — the result arrives
+      // by webhook, so the caller only refetches the profile.
+      if (!finishedRef.current && isSmileIdFlowFinished(navState.url, smileId.redirectUrl)) {
+        finishedRef.current = true;
+        onSuccess?.({ status: 'success', message: 'Verification submitted' });
+        SheetManager.hide('verification-profile-sheet');
+      }
+      return;
+    }
+
     const outcome = classifyVerificationUrl(navState.url, callbackUrl);
 
     if (outcome.kind === 'success') {

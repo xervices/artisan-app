@@ -651,6 +651,28 @@ export const api = {
       },
     };
   },
+  getVerificationConfig: () =>
+    queryOptions({
+      queryKey: ['verification', 'config'],
+      queryFn: async () => {
+        const result = await apiClient.GET('/api/verification/config');
+
+        return unwrapQueryData(result, 'Failed to load verification settings');
+      },
+    }),
+  startVerification: () => {
+    return {
+      mutationFn: async (body: RequestBody<'/api/verification/start', 'post'>) => {
+        const { data, error } = await apiClient.POST('/api/verification/start', { body });
+
+        if (error) {
+          throw new Error(getErrorMessage(error, 'Could not start verification'));
+        }
+
+        return data;
+      },
+    };
+  },
 
   // Categories (Skills) endpoints
   getAllCategories: () =>

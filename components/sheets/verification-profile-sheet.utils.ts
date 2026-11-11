@@ -110,6 +110,17 @@ export function classifyVerificationMessage(rawData: string): VerificationOutcom
 }
 
 /**
+ * Whether a WebView navigation has reached the Smile Link redirect URL, i.e. the user
+ * submitted or cancelled the hosted flow. This only means the flow is over — the
+ * redirect can be forged, so the actual result comes from the server's webhook.
+ */
+export function isSmileIdFlowFinished(url: string, redirectUrl: string): boolean {
+  return (
+    url === redirectUrl || url.startsWith(`${redirectUrl}?`) || url.startsWith(`${redirectUrl}#`)
+  );
+}
+
+/**
  * Classifies a WebView navigation URL against the Dojah redirect callback URL.
  */
 export function classifyVerificationUrl(url: string, callbackUrl: string): VerificationOutcome {
