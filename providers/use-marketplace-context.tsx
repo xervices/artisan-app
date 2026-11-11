@@ -84,9 +84,17 @@ export const MarketplaceProvider: React.FC<MarketplaceProviderProps> = ({
     const socket = requestsData.socket;
     if (!socket) return;
 
-    const handleNewServiceRequest = () => {
-      // Invalidate the query to fetch new data
+    const handleNewServiceRequest = (event: { data: { id: string } }) => {
+      // Invalidate the browse list, plus this specific request's detail/offers queries.
+      // Invalidating the detail queries HERE (the moment the push arrives, while the artisan
+      // is likely still on the dashboard) means they're already refetching in the background
+      // by the time the artisan actually taps into the request screen - so that screen's own
+      // isLoading gate rarely has to wait on a real network round-trip. Without this, a
+      // re-notified artisan (customer rejected, then "Keep Searching") would only get fresh
+      // data once the request screen's own mount-triggered fetch completes.
       queryClient.invalidateQueries({ queryKey: api.getAllServiceRequest().queryKey });
+      queryClient.invalidateQueries({ queryKey: api.getServiceRequest(event.data.id).queryKey });
+      queryClient.invalidateQueries({ queryKey: api.getArtisanOffers().queryKey });
     };
 
     socket.on('service_request:new', handleNewServiceRequest);

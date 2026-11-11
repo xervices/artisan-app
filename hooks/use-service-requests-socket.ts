@@ -71,7 +71,16 @@ export const useServiceRequestsSocket = ({
 
     socket.on('service_request:new', (event) => {
       console.log('New Service Request:', event);
-      setRequests((prev) => [...prev, event.data]);
+      // A re-notified artisan (e.g. rejected, then the customer "Keep Searching"-es the same
+      // request again) can receive this event a second time for the SAME request id. Replace
+      // the existing entry in place instead of appending, or it renders twice, stacked.
+      setRequests((prev) => {
+        const index = prev.findIndex((r) => r.id === event.data.id);
+        if (index === -1) return [...prev, event.data];
+        const next = [...prev];
+        next[index] = event.data;
+        return next;
+      });
     });
 
     socket.on('service_request:cancelled', (event) => {
