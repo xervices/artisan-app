@@ -4800,6 +4800,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/verification/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abandon an unfinished verification
+         * @description Call when the Smile Link ends without a submission (cancelled or failed). Moves the artisan from in_progress back to pending so they can retry. No-op otherwise.
+         */
+        post: operations["VerificationController_abandonVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/verification/start": {
         parameters: {
             query?: never;
@@ -19881,6 +19901,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["VerificationConfigResponseDto"];
                 };
+            };
+        };
+    };
+    VerificationController_abandonVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done (or nothing to do) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

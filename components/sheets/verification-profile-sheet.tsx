@@ -3,16 +3,18 @@ import ActionSheet, { SheetManager, SheetProps } from 'react-native-actions-shee
 import { Text } from '../ui/text';
 import { ArrowLeft } from 'lucide-react-native';
 import { WebView, WebViewMessageEvent, WebViewNavigation } from 'react-native-webview';
+import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 import { useRef, useState } from 'react';
 import { ActivityIndicator } from 'react-native';
 import {
   VerificationMetadata,
   VerificationResult,
   VerificationUserData,
+  SmileIdFlowStatus,
   buildVerificationUrl,
   classifyVerificationMessage,
   classifyVerificationUrl,
-  isSmileIdFlowFinished,
+  getSmileIdFlowStatus,
 } from './verification-profile-sheet.utils';
 
 const screenHeight = Dimensions.get('window').height;
@@ -29,7 +31,12 @@ export interface VerificationProfileSheetPayload {
   /** Dojah only: echoed back on the webhook. */
   metadata?: VerificationMetadata;
   /** Smile ID: hosted link from POST /verification/start. When set, Dojah is not used. */
-  smileId?: { url: string; redirectUrl: string };
+  smileId?: {
+    url: string;
+    redirectUrl: string;
+    /** Called once when the hosted flow redirects back; the sheet closes itself. */
+    onFinish: (status: SmileIdFlowStatus) => void;
+  };
   onSuccess?: (result: VerificationResult) => void;
   onError?: (error: VerificationResult) => void;
   onClose?: () => void;
@@ -37,7 +44,8 @@ export interface VerificationProfileSheetPayload {
 
 export function VerificationProfileSheet(props: SheetProps<'verification-profile-sheet'>) {
   const [isLoading, setIsLoading] = useState(true);
-  // onNavigationStateChange fires several times per URL (load start/end).
+  // The redirect can be seen by both onShouldStartLoadWithRequest and
+  // onNavigationStateChange, several times per URL.
   const finishedRef = useRef(false);
 
   const { userData, metadata, smileId, onSuccess, onError, onClose } = props.payload ?? {};
@@ -68,15 +76,27 @@ export function VerificationProfileSheet(props: SheetProps<'verification-profile
     }
   };
 
+  /** Returns true if the URL is the Smile Link redirect (handled here, don't load it). */
+  const handleSmileIdRedirect = (url: string) => {
+    if (!smileId) return false;
+    const status = getSmileIdFlowStatus(url, smileId.redirectUrl);
+    if (!status) return false;
+
+    if (!finishedRef.current) {
+      finishedRef.current = true;
+      SheetManager.hide('verification-profile-sheet');
+      smileId.onFinish(status);
+    }
+    return true;
+  };
+
+  const handleShouldStartLoad = (request: ShouldStartLoadRequest) =>
+    !handleSmileIdRedirect(request.url);
+
   const handleNavigationStateChange = (navState: WebViewNavigation) => {
     if (smileId) {
-      // Reaching the redirect means "submitted", not "passed" — the result arrives
-      // by webhook, so the caller only refetches the profile.
-      if (!finishedRef.current && isSmileIdFlowFinished(navState.url, smileId.redirectUrl)) {
-        finishedRef.current = true;
-        onSuccess?.({ status: 'success', message: 'Verification submitted' });
-        SheetManager.hide('verification-profile-sheet');
-      }
+      // Fallback in case the redirect wasn't caught before loading.
+      handleSmileIdRedirect(navState.url);
       return;
     }
 
@@ -91,6 +111,7 @@ export function VerificationProfileSheet(props: SheetProps<'verification-profile
   };
 
   const handleClose = () => {
+    finishedRef.current = true;
     onClose?.();
     SheetManager.hide('verification-profile-sheet');
   };
@@ -98,6 +119,15 @@ export function VerificationProfileSheet(props: SheetProps<'verification-profile
   const handleWebViewError = (syntheticEvent: { nativeEvent: { description: string } }) => {
     const { description } = syntheticEvent.nativeEvent;
     console.error('WebView error:', description);
+
+    if (smileId) {
+      if (!finishedRef.current) {
+        finishedRef.current = true;
+        SheetManager.hide('verification-profile-sheet');
+        smileId.onFinish('fail');
+      }
+      return;
+    }
 
     onError?.({
       status: 'error',
@@ -145,6 +175,10 @@ export function VerificationProfileSheet(props: SheetProps<'verification-profile
             source={{ uri: verificationUrl }}
             allowsInlineMediaPlayback={true}
             mediaPlaybackRequiresUserAction={false}
+            // iOS: let the page use the camera without a second, per-site prompt. The app
+            // already holds camera permission (checked before the sheet opens).
+            mediaCapturePermissionGrantType="grant"
+            onShouldStartLoadWithRequest={handleShouldStartLoad}
             startInLoadingState={true}
             javaScriptEnabled
             domStorageEnabled

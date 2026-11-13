@@ -4,7 +4,7 @@ import {
   classifyVerificationUrl,
   DOJAH_BASE_URL,
   DOJAH_WIDGET_ID,
-  isSmileIdFlowFinished,
+  getSmileIdFlowStatus,
 } from './verification-profile-sheet.utils';
 
 describe('buildVerificationUrl', () => {
@@ -155,25 +155,30 @@ describe('classifyVerificationUrl', () => {
   });
 });
 
-describe('isSmileIdFlowFinished', () => {
-  const redirectUrl = 'https://api.example.com/api/verification/smileid/complete';
+describe('getSmileIdFlowStatus', () => {
+  const redirectUrl = 'https://api.getxervices.com/api/verification/smileid/complete';
 
-  it('is true on the redirect URL itself', () => {
-    expect(isSmileIdFlowFinished(redirectUrl, redirectUrl)).toBe(true);
+  it('reads the status Smile ID appends to the redirect', () => {
+    expect(getSmileIdFlowStatus(`${redirectUrl}?status=success&user_id=x`, redirectUrl)).toBe(
+      'success'
+    );
+    expect(getSmileIdFlowStatus(`${redirectUrl}?status=cancelled`, redirectUrl)).toBe('cancelled');
+    expect(getSmileIdFlowStatus(`${redirectUrl}?user_id=x&status=fail`, redirectUrl)).toBe('fail');
   });
 
-  it('is true when Smile ID appends query params or a fragment', () => {
-    expect(isSmileIdFlowFinished(`${redirectUrl}?status=submitted`, redirectUrl)).toBe(true);
-    expect(isSmileIdFlowFinished(`${redirectUrl}#done`, redirectUrl)).toBe(true);
+  it('treats a redirect without a known status as failed', () => {
+    expect(getSmileIdFlowStatus(redirectUrl, redirectUrl)).toBe('fail');
+    expect(getSmileIdFlowStatus(`${redirectUrl}?status=weird`, redirectUrl)).toBe('fail');
+    expect(getSmileIdFlowStatus(`${redirectUrl}#done`, redirectUrl)).toBe('fail');
   });
 
-  it('is false while still inside the hosted flow', () => {
+  it('ignores navigation inside the hosted flow', () => {
     expect(
-      isSmileIdFlowFinished('https://links.usesmileid.com/v3/9544/ref-1/selfie', redirectUrl)
-    ).toBe(false);
+      getSmileIdFlowStatus('https://links.usesmileid.com/v3/9544/ref-1/selfie', redirectUrl)
+    ).toBeNull();
   });
 
-  it('is false for a URL that merely starts with the same characters', () => {
-    expect(isSmileIdFlowFinished(`${redirectUrl}-other`, redirectUrl)).toBe(false);
+  it('does not match a URL that merely starts with the redirect path', () => {
+    expect(getSmileIdFlowStatus(`${redirectUrl}-other`, redirectUrl)).toBeNull();
   });
 });

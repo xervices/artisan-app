@@ -109,15 +109,23 @@ export function classifyVerificationMessage(rawData: string): VerificationOutcom
   return { kind: 'unrecognized' };
 }
 
+export type SmileIdFlowStatus = 'success' | 'cancelled' | 'fail';
+
 /**
- * Whether a WebView navigation has reached the Smile Link redirect URL, i.e. the user
- * submitted or cancelled the hosted flow. This only means the flow is over — the
- * redirect can be forged, so the actual result comes from the server's webhook.
+ * If a WebView navigation has reached the Smile Link redirect URL, returns how the hosted
+ * flow ended (Smile ID appends ?status=success|cancelled|fail), otherwise null.
+ * 'success' only means "submitted" — the redirect can be forged, so the actual result
+ * comes from the server's webhook.
  */
-export function isSmileIdFlowFinished(url: string, redirectUrl: string): boolean {
-  return (
-    url === redirectUrl || url.startsWith(`${redirectUrl}?`) || url.startsWith(`${redirectUrl}#`)
-  );
+export function getSmileIdFlowStatus(url: string, redirectUrl: string): SmileIdFlowStatus | null {
+  const isRedirect =
+    url === redirectUrl || url.startsWith(`${redirectUrl}?`) || url.startsWith(`${redirectUrl}#`);
+  if (!isRedirect) return null;
+
+  const status = url.match(/[?&]status=([^&#]*)/)?.[1];
+  if (status === 'success' || status === 'cancelled') return status;
+  // A missing or unknown status means we can't tell it was submitted — treat it as failed.
+  return 'fail';
 }
 
 /**

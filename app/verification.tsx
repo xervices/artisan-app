@@ -1,6 +1,6 @@
 import { Text } from '@/components/ui/text';
 import * as React from 'react';
-import { Linking, Pressable, View } from 'react-native';
+import { Keyboard, Linking, Pressable, View } from 'react-native';
 import { Layout } from '@/components/layout';
 import { AuthHeader } from '@/components/auth-header';
 import { Image } from 'expo-image';
@@ -29,6 +29,8 @@ export default function Screen() {
 
   const { mutate: startVerification, isPending: isStarting } = useMutation(api.startVerification());
 
+  const { mutate: abandonVerification } = useMutation(api.abandonVerification());
+
   // Smile ID needs the NIN before the hosted flow opens; Dojah collects it in its widget.
   const [showNinStep, setShowNinStep] = React.useState(false);
   const [nin, setNin] = React.useState('');
@@ -43,20 +45,35 @@ export default function Screen() {
     }
   };
 
+  // Nothing was submitted, so put the artisan back to pending (the server moved them to
+  // in_progress when the link was created) and keep them here to retry.
+  const resetUnfinishedVerification = () => {
+    abandonVerification(undefined, { onSettled: () => refetch() });
+  };
+
   const openSmileIdSheet = (url: string, redirectUrl: string) => {
     SheetManager.show('verification-profile-sheet', {
       payload: {
-        smileId: { url, redirectUrl },
-        onSuccess() {
-          // The server already moved the profile to in_progress when the link was
-          // created, and the result arrives by webhook — just pick up the new status.
-          refetch().finally(leaveScreen);
-        },
-        onError(result) {
-          showErrorMessage(result.message || 'Verification failed. Please try again.');
+        smileId: {
+          url,
+          redirectUrl,
+          onFinish(status) {
+            if (status === 'success') {
+              // The result arrives by webhook — just pick up the in_progress status.
+              refetch().finally(leaveScreen);
+              return;
+            }
+
+            resetUnfinishedVerification();
+            if (status === 'fail') {
+              showErrorMessage(
+                "We couldn't complete the identity check. Please make sure camera access is allowed and try again."
+              );
+            }
+          },
         },
         onClose() {
-          refetch();
+          resetUnfinishedVerification();
         },
       },
     });
@@ -67,6 +84,8 @@ export default function Screen() {
       showErrorMessage('Please enter your 11-digit NIN.');
       return;
     }
+
+    Keyboard.dismiss();
 
     startVerification(
       { idNumber: nin },

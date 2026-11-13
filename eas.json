@@ -57,6 +57,13 @@
     }
   },
   "submit": {
+    "preview": {
+      "ios": {
+        "appleId": "Xervicestechnologies247@gmail.com",
+        "ascAppId": "6834291264",
+        "appleTeamId": "G7635Z8B89"
+      }
+    },
     "production": {
       "ios": {
         "appleId": "Xervicestechnologies247@gmail.com",

@@ -673,6 +673,17 @@ export const api = {
       },
     };
   },
+  abandonVerification: () => {
+    return {
+      mutationFn: async () => {
+        const { error } = await apiClient.POST('/api/verification/abandon');
+
+        if (error) {
+          throw new Error(getErrorMessage(error, 'Could not reset verification'));
+        }
+      },
+    };
+  },
 
   // Categories (Skills) endpoints
   getAllCategories: () =>
