@@ -494,3 +494,8 @@ export function formatPhoneNumber(phoneNumber: string): string {
 
   return internationalNumber;
 }
+
+/** Lowercases an email (or email-or-phone) value and strips surrounding whitespace. */
+export function normalizeEmail(value: string): string {
+  return value.trim().toLowerCase();
+}

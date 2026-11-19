@@ -18,20 +18,13 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { api } from '@/api';
 import { showErrorMessage } from '@/api/helpers';
 import { useAuthStore } from '@/store/auth-store';
-import { formatPhoneNumber, getDeviceInfo } from '@/lib/utils';
+import { formatPhoneNumber, getDeviceInfo, normalizeEmail } from '@/lib/utils';
 import { getStableDeviceId } from '@/lib/app-install';
 
 const formSchema = z.object({
   emailOrPhone: z
     .string()
-    .min(1, 'Email or Phone is required.')
-    .refine(
-      (val) => {
-        const isEmail = val.includes('@');
-        return isEmail ? val === val.toLowerCase() : true;
-      },
-      { message: 'Email must be lowercase.' }
-    ),
+    .min(1, 'Email or Phone is required.'),
   password: z.string().min(1, 'Password is required.'),
   deviceId: z.string(),
   deviceName: z.string(),
@@ -67,6 +60,8 @@ export default function Screen() {
 
       value.deviceId = await getStableDeviceId();
       value.deviceName = deviceInfo?.deviceName || '';
+
+      value.emailOrPhone = normalizeEmail(value.emailOrPhone);
 
       if (!value.emailOrPhone.includes('@')) {
         value.emailOrPhone = formatPhoneNumber(value.emailOrPhone);
@@ -123,7 +118,7 @@ export default function Screen() {
                 <Input
                   id="email"
                   value={field.state.value}
-                  onChangeText={field.handleChange}
+                  onChangeText={(text) => field.handleChange(normalizeEmail(text))}
                   placeholder="Enter your email"
                   hasError={!field.state.meta.isValid}
                   keyboardType="email-address"

@@ -15,6 +15,7 @@ import { router } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '@/api';
 import { showErrorMessage } from '@/api/helpers';
+import { normalizeEmail } from '@/lib/utils';
 
 const formSchema = z.object({
   emailOrPhone: z.string().min(1, 'Email/Phone number is required.'),
@@ -36,6 +37,8 @@ export default function Screen() {
       onSubmit: formSchema,
     },
     onSubmit: async ({ value }) => {
+      value.emailOrPhone = normalizeEmail(value.emailOrPhone);
+
       mutate(value, {
         onSuccess: (data) => {
           if (data.otpDeliveryFailed) {
@@ -94,7 +97,7 @@ export default function Screen() {
                   <Input
                     id="email"
                     value={field.state.value}
-                    onChangeText={field.handleChange}
+                    onChangeText={(text) => field.handleChange(normalizeEmail(text))}
                     placeholder="alexbaker@gmail.com or +23480123456789"
                     hasError={!field.state.meta.isValid}
                     keyboardType="email-address"

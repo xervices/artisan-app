@@ -15,7 +15,7 @@ import { InputError } from '@/components/ui/input-error';
 
 import { api } from '@/api';
 import { showErrorMessage, showSuccessMessage } from '@/api/helpers';
-import { emojiRegex, formatPhoneNumber, getDeviceInfo } from '@/lib/utils';
+import { emojiRegex, formatPhoneNumber, getDeviceInfo, normalizeEmail } from '@/lib/utils';
 import { getStableDeviceId } from '@/lib/app-install';
 import { DEFAULT_COUNTRY, hasValidNationalNumber } from '@/lib/countries';
 
@@ -31,14 +31,7 @@ const formSchema = z
       .refine(hasValidNationalNumber, 'Enter a valid phone number.'),
     email: z
       .email('Invalid email address')
-      .min(1, 'Email is required.')
-      .refine(
-        (val) => {
-          const isEmail = val.includes('@');
-          return isEmail ? val === val.toLowerCase() : true;
-        },
-        { message: 'Email must be lowercase.' }
-      ),
+      .min(1, 'Email is required.'),
     password: z
       .string()
       .min(1, 'Password is required.')
@@ -85,6 +78,8 @@ export default function Screen() {
 
       value.deviceId = await getStableDeviceId();
       value.deviceName = deviceInfo?.deviceName || '';
+
+      value.email = normalizeEmail(value.email);
 
       const { confirmPassword, referralCode, ...registerData } = value;
 
@@ -170,7 +165,7 @@ export default function Screen() {
                 <Input
                   id="email"
                   value={field.state.value}
-                  onChangeText={field.handleChange}
+                  onChangeText={(text) => field.handleChange(normalizeEmail(text))}
                   placeholder="Enter your email"
                   hasError={!field.state.meta.isValid}
                   keyboardType="email-address"
