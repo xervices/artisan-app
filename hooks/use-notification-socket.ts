@@ -11,6 +11,7 @@ import { tokenStorage } from '@/api/token-storage';
 import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { BASE_URL } from '@/api/client';
+import { invalidateQueriesForNotification } from '@/lib/notification-sync';
 
 const SOCKET_URL = BASE_URL;
 
@@ -117,6 +118,7 @@ export const useNotificationSocket = ({
         console.log('New Notification:', event);
         onNewNotificationRef.current?.(event.data);
         invalidateNotificationQueries();
+        invalidateQueriesForNotification(queryClient, event.data);
       });
 
       socket.on('notification:read', (event) => {
@@ -163,7 +165,7 @@ export const useNotificationSocket = ({
       socketRef.current = null;
       appStateSubscription.remove();
     };
-  }, [autoConnect, invalidateNotificationQueries]);
+  }, [autoConnect, invalidateNotificationQueries, queryClient]);
 
   const markRead = useCallback((notificationIds: string[]) => {
     socketRef.current?.emit('mark_read', { notificationIds });

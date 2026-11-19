@@ -1,14 +1,7 @@
 export interface NotificationData {
   id: string;
-  type:
-    | 'NEW_OFFER'
-    | 'OFFER_ACCEPTED'
-    | 'OFFER_REJECTED'
-    | 'JOB_STARTED'
-    | 'JOB_COMPLETED'
-    | 'PAYMENT_RECEIVED'
-    | 'NEW_MESSAGE'
-    | 'NEW_REVIEW';
+  /** Server NotificationType value, e.g. 'payment_received', 'job_cancelled' */
+  type: string;
   title: string;
   message: string;
   referenceType: string;

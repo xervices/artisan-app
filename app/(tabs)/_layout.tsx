@@ -9,11 +9,14 @@ import { Key, useEffect } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NotificationSocketProvider } from '@/providers/notification-socket-provider';
+import { usePushNotificationNavigation } from '@/hooks/use-push-notification-navigation';
 
 export default function TabsLayout() {
   const { isLoggedIn } = useAuthStore();
   const { startTracking, stopTracking } = useBackgroundLocation();
   const { user } = useAuthStore();
+
+  usePushNotificationNavigation();
 
   useEffect(() => {
     if (isLoggedIn) {

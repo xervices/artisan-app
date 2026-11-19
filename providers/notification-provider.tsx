@@ -3,6 +3,8 @@ import { Platform } from 'react-native';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
+import { useQueryClient } from '@tanstack/react-query';
+import { invalidateQueriesForNotification } from '@/lib/notification-sync';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -83,6 +85,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const [error, setError] = useState<Error | null>(null);
   const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMountedRef = useRef(true);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -121,10 +124,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
     const notificationListener = Notifications.addNotificationReceivedListener((notification) => {
       setNotification(notification);
-    });
-
-    const responseListener = Notifications.addNotificationResponseReceivedListener((response) => {
-      console.log(response);
+      // Covers the case where the push arrives while the notification socket is disconnected
+      invalidateQueriesForNotification(queryClient, notification.request.content.data ?? {});
     });
 
     return () => {
@@ -133,9 +134,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         clearTimeout(retryTimeoutRef.current);
       }
       notificationListener.remove();
-      responseListener.remove();
     };
-  }, []);
+  }, [queryClient]);
 
   return (
     <NotificationContext.Provider value={{ expoPushToken, notification, error }}>
