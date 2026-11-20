@@ -59,7 +59,10 @@ export const MarketplaceProvider: React.FC<MarketplaceProviderProps> = ({
     setOffersEnabled(true);
   }, []);
 
-  // Listen for offer:accepted, offer:rejected, and offer:withdrawn to remove the associated request
+  // Drop the request from the live list once ANY offer on it is accepted - the request is
+  // taken. Rejections and withdrawals are deliberately ignored: they arrive for every
+  // artisan's offer in the shared room, and one artisan's offer ending says nothing about
+  // whether the request is still open to the others.
   React.useEffect(() => {
     const socket = offersData.socket;
     if (!socket || !activeServiceRequestId) return;
@@ -69,13 +72,9 @@ export const MarketplaceProvider: React.FC<MarketplaceProviderProps> = ({
     };
 
     socket.on('offer:accepted', handleRemoveRequest);
-    socket.on('offer:rejected', handleRemoveRequest);
-    socket.on('offer:withdrawn', handleRemoveRequest);
 
     return () => {
       socket.off('offer:accepted', handleRemoveRequest);
-      socket.off('offer:rejected', handleRemoveRequest);
-      socket.off('offer:withdrawn', handleRemoveRequest);
     };
   }, [offersData.socket, activeServiceRequestId, requestsData]);
 

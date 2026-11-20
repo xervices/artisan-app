@@ -11,6 +11,7 @@ import { Text } from '@/components/ui/text';
 import { formatCurrency, formatRelativeTime } from '@/lib/utils';
 import { filterCurrentRoundOffers } from '@/lib/offer-rounds';
 import { useMarketplaceContext } from '@/providers/use-marketplace-context';
+import { useAuthStore } from '@/store/auth-store';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { OfferType } from '@/components/home/offers';
 import { Image } from 'expo-image';
@@ -45,6 +46,7 @@ export default function Screen() {
   });
 
   const queryClient = useQueryClient();
+  const myArtisanId = useAuthStore((s) => s.user?.id);
 
   const userRating = useQuery(api.getCustomerStats(service?.data?.user?.id));
   const userReviews = useQuery(api.getCustomerReviews(service?.data?.user?.id));
@@ -82,9 +84,45 @@ export default function Screen() {
     status: undefined,
   });
 
+  // Several paths can decide to leave this screen for the same event (the socket handler, the
+  // offer-status effect, the request-status effect). Only the first one navigates, otherwise a
+  // double router.back() pops the artisan past the screen they came from.
+  const hasExitedRef = useRef(false);
+  useEffect(() => {
+    hasExitedRef.current = false;
+  }, [id]);
+  const exitScreen = (to: 'back' | 'jobs') => {
+    if (hasExitedRef.current) return;
+    hasExitedRef.current = true;
+    if (to === 'jobs') {
+      router.replace('/jobs');
+    } else {
+      router.back();
+    }
+  };
+
+  // Every artisan who has opened this request shares one socket room, so offer events for
+  // OTHER artisans' offers arrive here too. Only react to the ones about this artisan's offer.
+  const isAboutMyOffer = (data?: { offerId?: string; artisanId?: string }) => {
+    if (data?.artisanId) return data.artisanId === myArtisanId;
+    // Older servers omit artisanId on offer:rejected - fall back to whether we own the offer.
+    return !!artisanOffers?.data?.some((offer) => offer.id === data?.offerId);
+  };
+
   const { offers } = useMarketplaceContext({
     onOfferEvent(eventType, data) {
       if (eventType === 'offer:accepted') {
+        if (!isAboutMyOffer(data)) {
+          // The customer went with another artisan. Say so right away: the server also
+          // bulk-rejects this artisan's offer, and the offer-status effect would otherwise
+          // leave the screen silently on that refetch before the request status catches up.
+          artisanOffers?.refetch();
+          service?.refetch();
+          showErrorMessage('The customer went with another pro for this request.');
+          exitScreen('back');
+          return;
+        }
+
         patchOfferStatus(data.offerId, 'accepted');
         artisanOffers?.refetch();
 
@@ -93,11 +131,17 @@ export default function Screen() {
           return;
         }
         showSuccessMessage("Offer accepted! Waiting for the customer's payment to get started.");
-        router.replace('/jobs');
+        exitScreen('jobs');
         return;
       }
 
       if (eventType === 'offer:rejected' || eventType === 'offer:withdrawn') {
+        if (!isAboutMyOffer(data)) {
+          // Another artisan's offer changed - this artisan's negotiation is unaffected.
+          artisanOffers?.refetch();
+          return;
+        }
+
         patchOfferStatus(data.offerId, eventType === 'offer:rejected' ? 'rejected' : 'withdrawn');
         artisanOffers?.refetch();
 
@@ -105,8 +149,12 @@ export default function Screen() {
           justActedRef.current = null;
           return;
         }
-        showSuccessMessage('Offer has been rejected/withdrawn by user.');
-        router.back();
+        if (eventType === 'offer:rejected' && data?.rejectedBy !== 'artisan') {
+          showErrorMessage('The customer declined your offer.');
+        } else {
+          showSuccessMessage('Your offer was withdrawn.');
+        }
+        exitScreen('back');
         return;
       }
 
@@ -141,7 +189,20 @@ export default function Screen() {
 
   const lastOfferId = offersMade && offersMade.length > 0 ? offersMade[0]?.id : '';
   const respondToOffer = useMutation(api.respondToOffer(lastOfferId));
+  const declineOffer = useMutation(api.respondToOffer(lastOfferId));
   const withdrawOffer = useMutation(api.withdrawOffer(lastOfferId));
+
+  const latestOffer = offersMade?.[0];
+  // The artisan's own offer can be withdrawn; a customer counter waiting on them is declined.
+  const lastOfferIsMine = latestOffer?.offeredBy === 'artisan';
+  // This round's negotiation is over for this artisan (declined, withdrawn or expired). The
+  // server refuses counter/withdraw/accept on a non-pending offer, so show what happened
+  // instead of buttons that can only fail. A "Keep Searching" republish starts a new round,
+  // which filterCurrentRoundOffers turns back into a fresh "Send offer" screen.
+  const isNegotiationClosed =
+    latestOffer?.status === 'rejected' ||
+    latestOffer?.status === 'withdrawn' ||
+    latestOffer?.status === 'expired';
 
   useEffect(() => {
     offers.joinServiceRequest(id);
@@ -168,10 +229,21 @@ export default function Screen() {
   }, [offers?.isConnected, id]);
 
   useEffect(() => {
-    if (service?.data?.status === 'accepted') {
-      router.replace('/jobs');
+    if (service?.data?.status !== 'accepted') return;
+    // Wait for fresh offers so a just-accepted offer isn't misread as someone else winning.
+    if (!artisanOffers?.data || artisanOffers?.isFetching) return;
+
+    const wonThisRequest = artisanOffers.data.some(
+      (offer) => offer.serviceRequestId === id && offer.status === 'accepted'
+    );
+    if (wonThisRequest) {
+      exitScreen('jobs');
+      return;
     }
-  }, [service?.data]);
+
+    showErrorMessage('The customer went with another pro for this request.');
+    exitScreen('back');
+  }, [service?.data?.status, artisanOffers?.data, artisanOffers?.isFetching, id]);
 
   useEffect(() => {
     const latestStatus = offersMade?.[0]?.status;
@@ -187,7 +259,7 @@ export default function Screen() {
       isTerminal && previousStatus !== undefined && previousStatus !== latestStatus;
 
     if (justBecameTerminal) {
-      router.back();
+      exitScreen('back');
     }
   }, [offersMade, id]);
 
@@ -302,7 +374,27 @@ export default function Screen() {
             </Text>
           </View>
 
-          {offersMade && offersMade?.length > 0 ? (
+          {offersMade && offersMade?.length > 0 && isNegotiationClosed ? (
+            <View className="gap-2 rounded-[8px] border border-[#E9E9EB] p-4">
+              <Text className="text-center font-cabinet-bold text-sm text-[#1B1B1E]">
+                {latestOffer?.status === 'rejected'
+                  ? 'Offer declined'
+                  : latestOffer?.status === 'withdrawn'
+                    ? 'Offer withdrawn'
+                    : 'Offer expired'}
+              </Text>
+              <Text className="text-center text-xs text-[#737381]">
+                {latestOffer?.status === 'rejected'
+                  ? lastOfferIsMine
+                    ? `The customer declined your offer of ${formatCurrency(latestOffer?.amount)}.`
+                    : `You declined the customer's offer of ${formatCurrency(latestOffer?.amount)}.`
+                  : latestOffer?.status === 'withdrawn'
+                    ? 'This negotiation was withdrawn.'
+                    : 'This offer expired before the customer responded.'}{' '}
+                If the customer reopens this request, we'll notify you so you can send a new offer.
+              </Text>
+            </View>
+          ) : offersMade && offersMade?.length > 0 ? (
             <>
               <View className="flex gap-2">
                 <View className="flex flex-row items-center justify-between gap-4">
@@ -310,29 +402,33 @@ export default function Screen() {
                     Offers
                   </Text>
 
-                  {offersMade && offersMade?.length === 0 ? null : withdrawOffer?.isPending ? (
+                  {offersMade && offersMade?.length === 0 ? null : withdrawOffer?.isPending ||
+                    declineOffer?.isPending ? (
                     <LoadingIndicator size={14} />
                   ) : offersMade[0]?.status === 'accepted' ? null : (
                     <Pressable
                       onPress={() => {
-                        withdrawOffer?.mutate(
-                          {},
-                          {
-                            onSuccess: () => {
-                              justActedRef.current = 'reject';
-                              showSuccessMessage('Offer rejected');
-                              artisanOffers.refetch();
-                              service.refetch();
-                              router.back();
-                            },
-                            onError: (err) => {
-                              showErrorMessage(err.message);
-                            },
-                          }
-                        );
+                        const onSuccess = () => {
+                          justActedRef.current = 'reject';
+                          showSuccessMessage(
+                            lastOfferIsMine ? 'Offer withdrawn' : 'Offer declined'
+                          );
+                          artisanOffers.refetch();
+                          service.refetch();
+                          exitScreen('back');
+                        };
+                        const onError = (err: Error) => {
+                          showErrorMessage(err.message);
+                        };
+
+                        if (lastOfferIsMine) {
+                          withdrawOffer?.mutate({}, { onSuccess, onError });
+                        } else {
+                          declineOffer?.mutate({ action: 'reject' }, { onSuccess, onError });
+                        }
                       }}>
                       <Text className="font-cabinet-bold text-xs uppercase text-[#B3031E]">
-                        REJECT OFFER
+                        {lastOfferIsMine ? 'WITHDRAW OFFER' : 'DECLINE OFFER'}
                       </Text>
                     </Pressable>
                   )}
@@ -431,7 +527,7 @@ export default function Screen() {
                           );
                           artisanOffers.refetch();
                           service.refetch();
-                          router.replace('/jobs');
+                          exitScreen('jobs');
                         },
                         onError: (err) => {
                           showErrorMessage(err.message);
