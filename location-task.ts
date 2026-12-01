@@ -17,7 +17,8 @@ TaskManager.defineTask(LOCATION_TASK_NAME, async ({ data, error }) => {
 
   if (data) {
     const { locations } = data as { locations: Location.LocationObject[] };
-    const location = locations[0];
+    // iOS batches updates while backgrounded; the last entry is the most recent position.
+    const location = locations[locations.length - 1];
 
     if (location) {
       console.log('📍 Background location update:', {

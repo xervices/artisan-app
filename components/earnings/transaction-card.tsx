@@ -98,6 +98,15 @@ export default function TransactionCard({
 
         {referenceType === 'dispute' && <Text className="text-sm text-[#B3031E]">Dispute</Text>}
 
+        {type === 'dispute_deduction' && amount < 0 && (
+          <Text className="font-cabinet-bold text-sm text-[#737381]">
+            Amount{' '}
+            <Text className="font-cabinet-bold text-sm text-[#B3031E]">
+              -{formatCurrency(Math.abs(amount))}
+            </Text>
+          </Text>
+        )}
+
         {(type === 'payment_received' || type === 'earning') && (
           <Text className="text-sm text-[#737381]">
             Charges{' '}

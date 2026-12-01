@@ -17,6 +17,7 @@ import { showErrorMessage, showSuccessMessage } from '@/api/helpers';
 import CameraPermissionDialog from '@/components/camera-permission-dialog';
 import { useCurrentLocation, useLocation } from 'solomo';
 import { useJobsSocket } from '@/hooks/use-jobs-socket';
+import { useBackgroundLocation } from '@/hooks/use-background-location';
 import { useCameraPermissions } from 'expo-camera';
 import { makePhoneCall } from '@/lib/utils';
 import { LoadingState } from '@/components/loading-state';
@@ -57,6 +58,7 @@ export default function Screen() {
     autoWatch: true,
   });
 
+  const { startTracking: startBackgroundLocation } = useBackgroundLocation();
   const { startTracking, stopTracking, updateLocation, isConnected } = useJobsSocket({
     autoConnect: true,
     jobId: id,
@@ -214,6 +216,10 @@ export default function Screen() {
         return;
       }
 
+      // start_tracking/update_location go over the socket, which connects after the token
+      // is read. Wait for it — this effect re-runs once isConnected flips to true.
+      if (!isConnected) return;
+
       // 1. Show in-app prominent disclosure before any OS permission prompt,
       //    then request foreground + background permissions.
       const { foreground, background } = await ensureLocationPermissions();
@@ -223,6 +229,10 @@ export default function Screen() {
       }
       if (!background) {
         console.warn('Background location permission denied — tracking may stop when backgrounded');
+      } else {
+        // The background task keeps reporting position (relayed to this job by the server)
+        // when the artisan leaves the app, e.g. to navigate in Google Maps.
+        startBackgroundLocation().catch(console.error);
       }
 
       try {
@@ -294,14 +304,12 @@ export default function Screen() {
       lastLocationRef.current = null;
       stopTracking().catch(console.error);
     };
-  }, [data?.status, data?.serviceRequest]);
+  }, [data?.status, data?.serviceRequest, isConnected]);
 
   React.useEffect(() => {
     const subscription = AppState.addEventListener('change', async (nextAppState) => {
       if (nextAppState === 'active') {
-        if (!isConnected) {
-          await startTracking();
-        }
+        // The socket reconnects on resume; the location effect restarts tracking when it does.
         // Refetch triggers data?.status change → location useEffect re-runs automatically
         refetch();
         artisanProfile?.refetch();

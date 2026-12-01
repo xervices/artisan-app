@@ -18,8 +18,10 @@ export default function Screen() {
 
   const [value, setValue] = React.useState('progress');
 
-  const inProgressDisputes = data?.filter((i) => i?.status === 'open');
-  const resolvedDisputes = data?.filter((i) => i?.status === 'resolved');
+  const inProgressDisputes = data?.filter(
+    (i) => i?.status === 'open' || i?.status === 'under_review'
+  );
+  const resolvedDisputes = data?.filter((i) => i?.status === 'closed' || i?.status === 'resolved');
 
   return (
     <Layout
