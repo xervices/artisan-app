@@ -94,19 +94,21 @@ export default function Screen() {
                 JOB ID ● {id}
               </Text>
 
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Pressable className="flex h-4 w-4 items-center justify-center">
-                    <EllipsisVertical color={'#737381'} />
-                  </Pressable>
-                </DropdownMenuTrigger>
+              {/* Finished (approved) jobs can't be disputed — the server only accepts paid,
+                  in-progress and completed jobs — so the menu only offers rating. */}
+              {canReview?.data?.canReview && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Pressable className="flex h-4 w-4 items-center justify-center">
+                      <EllipsisVertical color={'#737381'} />
+                    </Pressable>
+                  </DropdownMenuTrigger>
 
-                <DropdownMenuContent
-                  insets={contentInsets}
-                  sideOffset={2}
-                  className="w-56 bg-white"
-                  align="start">
-                  {canReview?.data?.canReview && (
+                  <DropdownMenuContent
+                    insets={contentInsets}
+                    sideOffset={2}
+                    className="w-56 bg-white"
+                    align="start">
                     <DropdownMenuItem
                       onPress={() =>
                         router.navigate({
@@ -119,21 +121,9 @@ export default function Screen() {
                       }>
                       <Text className="font-cabinet-bold">Rate User</Text>
                     </DropdownMenuItem>
-                  )}
-
-                  <DropdownMenuItem
-                    onPress={() =>
-                      router.navigate({
-                        pathname: '/jobs/dispute',
-                        params: {
-                          id,
-                        },
-                      })
-                    }>
-                    <Text className="font-cabinet-bold">Raise Dispute</Text>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </View>
           </View>
 

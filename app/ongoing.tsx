@@ -878,6 +878,28 @@ export default function Screen() {
                           </Button>
                         </>
                       ) : null}
+
+                      {/* Before the job is marked complete, keep a low-key way to dispute (customer
+                          unreachable, unsafe site, scope changes) — the server allows it once paid. */}
+                      {data?.status === 'paid' || data?.status === 'in_progress' ? (
+                        <Pressable
+                          onPress={() =>
+                            router.navigate({
+                              pathname: '/dispute',
+                              params: {
+                                id: id,
+                              },
+                            })
+                          }
+                          className="items-center py-2">
+                          <Text className="text-sm text-[#737381]">
+                            Having a problem with this job?{' '}
+                            <Text className="font-cabinet-bold text-sm text-[#B3031E]">
+                              Report it
+                            </Text>
+                          </Text>
+                        </Pressable>
+                      ) : null}
                     </View>
                   </View>
                 </View>
